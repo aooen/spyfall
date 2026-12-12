@@ -1,0 +1,6 @@
+dist
+data
+website/build
+website/.docusaurus
+bun.lock
+*.svg

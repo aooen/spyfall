@@ -1,0 +1,11 @@
+services:
+  spyfall:
+    build: .
+    image: spyfall:latest
+    restart: unless-stopped
+    ports:
+      - '${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000'
+    volumes:
+      - spyfall-data:/data
+volumes:
+  spyfall-data:

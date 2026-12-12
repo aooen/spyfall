@@ -1,0 +1,282 @@
+import { Database } from 'bun:sqlite'
+import { createHash, randomUUID } from 'node:crypto'
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import type { Command, Player, State, Summary } from '../shared'
+import { act, advance, createRoom, removePlayer, viewRoom, type Room } from './engine'
+
+type Member = Player & { roomId: string | null }
+type Row = { body: string; seen: number; revision: number }
+type Options = { dbPath: string; now?: () => number }
+const stale = '방 상태가 바뀌었어요. 다시 확인해 주세요.'
+
+function requireThat(value: unknown, message = stale): asserts value {
+  if (!value) throw new Error(message)
+}
+
+function label(input: unknown, max: number) {
+  requireThat(typeof input === 'string', '이름을 입력해 주세요.')
+  const name = input
+    .normalize('NFC')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+  requireThat(name && [...name].length <= max, '이름은 1~' + max + '자로 입력해 주세요.')
+  return name
+}
+
+export function createApp({ dbPath, now = Date.now }: Options) {
+  const db = new Database(dbPath, { create: true, strict: true })
+  db.exec(
+    [
+      'PRAGMA journal_mode=WAL',
+      'PRAGMA synchronous=FULL',
+      'PRAGMA busy_timeout=5000',
+      'CREATE TABLE IF NOT EXISTS members (secret TEXT PRIMARY KEY, id TEXT UNIQUE, name TEXT, roomId TEXT)',
+      'CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, body TEXT, phase TEXT, due INTEGER, seen INTEGER, revision INTEGER)',
+      'CREATE INDEX IF NOT EXISTS deadlines ON rooms(due)',
+      'CREATE TABLE IF NOT EXISTS receipts (secret TEXT, key TEXT, PRIMARY KEY(secret, key)) WITHOUT ROWID',
+      'CREATE TABLE IF NOT EXISTS clock (version INTEGER NOT NULL)',
+      'INSERT INTO clock SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM clock)',
+    ].join(';\n'),
+  )
+
+  const version = () => db.query<{ version: number }, []>('SELECT version FROM clock').get()!.version
+  const member = (secret: string) =>
+    db.query<Member, [string]>('SELECT id,name,roomId FROM members WHERE secret=?').get(secret)
+  const read = (id: string) => db.query<Row, [string]>('SELECT * FROM rooms WHERE id=?').get(id)!
+  const associate = (id: string, roomId: string | null) =>
+    db.query('UPDATE members SET roomId=? WHERE id=?').run(roomId, id)
+  function save(room: Room, seen: number) {
+    if (!room.players.length) db.query('DELETE FROM rooms WHERE id=?').run(room.id)
+    else
+      db.query('INSERT OR REPLACE INTO rooms VALUES (?,?,?,?,?,?)').run(
+        room.id,
+        JSON.stringify(room),
+        room.phase,
+        room.deadline,
+        seen,
+        version() + 1,
+      )
+  }
+
+  // No sockets own a seat. Long polls simply wait for the next committed snapshot.
+  const pending = new Set<() => void>()
+  function wake() {
+    for (const done of pending) done()
+  }
+  function wait(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(done, ms)
+      function done() {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', done)
+        pending.delete(done)
+        resolve()
+      }
+      pending.add(done)
+      if (signal.aborted) done()
+      else signal.addEventListener('abort', done, { once: true })
+    })
+  }
+
+  const bump = () => db.query('UPDATE clock SET version=version+1').run()
+  // Commit elapsed transitions independently, even if a subsequent command is rejected.
+  const tick = db.transaction((time: number) => {
+    const due = db.query<Row, [number]>('SELECT body,seen FROM rooms WHERE due<=?').all(time)
+    for (const row of due) {
+      const room: Room = JSON.parse(row.body)
+      if (advance(room, time)) save(room, row.seen)
+    }
+    if (due.length) bump()
+    return due.length > 0
+  })
+  function sync(secret: string, time: number, heartbeat: boolean) {
+    if (tick(time)) wake()
+    const me = member(secret)
+    if (heartbeat && me?.roomId) {
+      const row = read(me.roomId)
+      if (JSON.parse(row.body).hostId === me.id) {
+        db.query('UPDATE rooms SET seen=? WHERE id=?').run(time, me.roomId)
+        if (time - row.seen >= 60_000) {
+          bump()
+          wake()
+        }
+      }
+    }
+    return me
+  }
+
+  function snapshot(me: Member | null, time: number): State {
+    const state: State = { now: time, version: version(), me: me && { id: me.id, name: me.name } }
+    if (!me) return state
+    if (me.roomId) {
+      const { body, seen, revision } = read(me.roomId)
+      const room: Room = JSON.parse(body)
+      state.room = {
+        ...viewRoom(room, me.id),
+        revision,
+        canLeave: room.phase === 'lobby' || (room.hostId !== me.id && time - seen >= 60_000),
+      }
+    } else {
+      state.rooms = db
+        .query<Row, []>("SELECT body FROM rooms WHERE phase='lobby' ORDER BY rowid DESC")
+        .all()
+        .map(({ body }): Summary => {
+          const room: Room = JSON.parse(body)
+          return {
+            id: room.id,
+            name: room.name,
+            count: room.players.length,
+            host: room.players.find((p) => p.id === room.hostId)!.name,
+          }
+        })
+    }
+    return state
+  }
+
+  function apply(secret: string, me: Member | null, command: Command, time: number) {
+    const { roomId, roundId, phase, action } = command
+    requireThat(action && typeof action === 'object' && roomId === (me?.roomId ?? null))
+    if (!roomId) {
+      requireThat(roundId === null && phase === null)
+      if (action.type === 'name') {
+        const name = label(action.name, 12)
+        if (me) db.query('UPDATE members SET name=? WHERE secret=?').run(name, secret)
+        else db.query('INSERT INTO members VALUES (?,?,?,NULL)').run(secret, randomUUID(), name)
+        return
+      }
+      requireThat(me, '먼저 이름을 정해 주세요.')
+      const player = { id: me.id, name: me.name }
+      if (action.type === 'create') {
+        const room = createRoom(randomUUID(), label(action.name, 30), player)
+        save(room, time)
+        associate(me.id, room.id)
+        return
+      }
+      requireThat(action.type === 'join' && typeof action.id === 'string')
+      const row = read(action.id)
+      requireThat(row, '더 이상 참여할 수 없는 방이에요.')
+      const room: Room = JSON.parse(row.body)
+      requireThat(room.phase === 'lobby', '이미 시작한 방이에요.')
+      requireThat(
+        !room.players.some((p) => p.name === me.name),
+        '같은 이름이 있어요. 다른 이름으로 참여해 주세요.',
+      )
+      room.players.push(player)
+      save(room, row.seen)
+      associate(me.id, room.id)
+      return
+    }
+
+    requireThat(me && me.roomId === roomId)
+    const { body, seen, revision } = read(roomId)
+    const room: Room = JSON.parse(body)
+    requireThat(room.roundId === roundId && room.phase === phase)
+    if (phase === 'lobby') requireThat(command.revision === revision)
+    if (action.type === 'vote') {
+      // Other players may vote concurrently. Only my last ballot can invalidate my next one.
+      requireThat(
+        command.ballotVersion === (room.round?.ballotVersions[me.id] ?? 0),
+        '이미 투표를 변경했어요. 현재 선택을 확인해 주세요.',
+      )
+    }
+    const host = room.hostId === me.id
+    switch (action.type) {
+      case 'leave':
+        requireThat(phase === 'lobby' || (!host && time - seen >= 60_000), '지금은 방에서 나갈 수 없어요.')
+        removePlayer(room, me.id, time)
+        associate(me.id, null)
+        break
+      case 'kick':
+        requireThat(
+          host &&
+            phase === 'lobby' &&
+            me.id !== action.target &&
+            room.players.some((p) => p.id === action.target),
+          '이 참여자를 내보낼 수 없어요.',
+        )
+        removePlayer(room, action.target, time)
+        associate(action.target, null)
+        break
+      case 'name':
+      case 'create':
+      case 'join':
+        throw new Error(stale)
+      default:
+        act(room, me.id, action, time)
+    }
+    save(room, host ? time : seen)
+  }
+
+  const commit = db.transaction((secret: string, me: Member | null, command: Command, time: number) => {
+    const inserted = db.query('INSERT OR IGNORE INTO receipts VALUES (?,?)').run(secret, command.key)
+    if (!inserted.changes) return false
+    apply(secret, me, command, time)
+    bump()
+    return true
+  })
+
+  const app = new Hono<{ Variables: { secret: string } }>()
+  app.use('*', async (c, next) => {
+    await next()
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Referrer-Policy', 'no-referrer')
+    c.header(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
+    )
+  })
+  app.use('/api/*', async (c, next) => {
+    const token = c.req.header('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+    if (!token) return c.json({ error: '참여 정보를 확인해 주세요.' }, 401)
+    c.set('secret', createHash('sha256').update(token).digest('hex'))
+    await next()
+  })
+  app.get('/health', (c) => c.text('ok'))
+  app.get('/api/state', async (c) => {
+    const secret = c.get('secret')
+    let time = now()
+    const received = time
+    let me = sync(secret, time, true)
+    if (me && Number(c.req.query('since')) === version()) {
+      const deadline = db.query<{ due: number | null }, []>('SELECT MIN(due) AS due FROM rooms').get()!.due
+      let ms = Math.min(7000, (deadline ?? Infinity) - time)
+      if (me.roomId) {
+        const left = read(me.roomId).seen + 60_000 - time
+        if (left > 0) ms = Math.min(ms, left)
+      }
+      await wait(ms, c.req.raw.signal)
+      time = now()
+      me = sync(secret, time, false)
+    }
+    c.header('X-Wait-Ms', String(Math.max(0, time - received)))
+    return c.json(snapshot(me, time))
+  })
+
+  app.post('/api/action', bodyLimit({ maxSize: 16384 }), async (c) => {
+    const secret = c.get('secret')
+    const command = await c.req.json<Command>().catch(() => null)
+    if (!command || typeof command.key !== 'string' || !/^[a-f0-9]{32}$/.test(command.key))
+      return c.json({ error: '올바른 요청이 아니에요.' }, 400)
+    const time = now()
+    const me = sync(secret, time, true)
+    try {
+      if (commit(secret, me, command, time)) wake()
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'Error' || !/[가-힣]/.test(error.message)) throw error
+      return c.json({ error: error.message }, 409)
+    }
+    return c.json(snapshot(member(secret), time))
+  })
+
+  return {
+    fetch: app.fetch,
+    close() {
+      wake()
+      db.close()
+    },
+    app,
+  }
+}
