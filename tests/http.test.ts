@@ -130,10 +130,25 @@ test('room list, access checks, kick and restoration of an idle lobby', async ()
   expect(restored.players).toHaveLength(13)
   expect(restored.phase).toBe('lobby')
   expect(restored.hostId).toBe(users[0].id)
-  await state(host, command({ type: 'leave' }, restored))
-  const remaining = (await state(guest)).room!
-  expect(remaining.players).toHaveLength(12)
-  expect(remaining.players.some((p) => p.id === remaining.hostId)).toBe(true)
+  const other = await lobby(3)
+  const waiting = request(guest, undefined, (await state(guest)).version)
+  await Bun.sleep(10)
+  const closed = await state(host, command({ type: 'leave' }, restored))
+  expect(closed.room).toBeUndefined()
+  expect(closed.rooms?.map((r) => r.id)).toEqual([other.view.id])
+  expect(((await (await waiting).json()) as State).rooms).toEqual(closed.rooms)
+  await rejected(visitor, command({ type: 'join', id: view.id }))
+  app.close()
+  app = openApp()
+  for (const user of users) {
+    const returned = await state(user.token)
+    expect(returned.me?.id).toBe(user.id)
+    expect(returned.room).toBeUndefined()
+    expect(returned.rooms).toEqual(closed.rooms)
+  }
+  expect(
+    (await state(users[3].token, command({ type: 'join', id: other.view.id }))).room?.players,
+  ).toHaveLength(4)
 })
 
 test('lobby long polls wake on a settings update and stale actions cannot overwrite it', async () => {
@@ -443,6 +458,7 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
   }
   try {
     expect((await clients[0].listTools()).tools.map((t) => t.name).sort()).toEqual([
+      'end_session',
       'get_locations',
       'get_players',
       'get_rules',
@@ -484,6 +500,8 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
     expect((await call(1, 'get_state', { token: tokens[0] })).me).toEqual(room.players[1])
     expect((await call(voter, 'get_state')).card).toEqual(cards[voter].card)
     const playing = (await state(host)).room!
+    const end = { roomId: room.id, confirmed: true }
+    await call(1, 'end_session', end, true)
     const voting = (await state(host, command({ type: 'skip' }, playing))).room!
     const target = spy < 0 ? room.hostId : cards[spy].me.id
     const ballot = { roundId, target, ballotVersion: 0, voteRound: 1 }
@@ -499,9 +517,22 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
       expect((await call(spy, 'guess_location', input)).winner).toBe('spies')
     } else await state(host, command({ type: 'guess', place: input.place }, guess))
     now += 16000
+    await call(1, 'end_session', end, true)
     await state(host, command({ type: 'abort' }, (await state(host)).room))
     await call(0, 'leave_room', { roomId: room.id, roundId: null, confirmed: true })
     expect((await state(host)).room?.players).toHaveLength(3)
+    await call(1, 'end_session', { ...end, confirmed: false }, true)
+    await call(1, 'end_session', { ...end, roomId: crypto.randomUUID() }, true)
+    expect((await state(host)).room?.players).toHaveLength(3)
+    expect(await call(1, 'end_session', end)).toEqual({ left: true, room: null })
+    expect(await call(1, 'end_session', end)).toEqual({ left: true, room: null })
+    expect(await call(1, 'get_state')).toEqual({ me: room.players[2], room: null })
+    expect((await state(host)).room?.players).toEqual([room.players[0], room.players[3]])
+    await state(host, command({ type: 'leave' }, (await state(host)).room))
+    expect((await call(2, 'get_state')).room).toBeNull()
+    expect(await call(2, 'list_rooms')).toEqual([])
+    await call(2, 'end_session', end)
+    expect(await call(1, 'list_rooms')).toEqual([])
   } finally {
     await Promise.all(clients.map((client) => client.close()))
   }

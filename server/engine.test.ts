@@ -34,20 +34,21 @@ function next(room: Room, voteRound = 1) {
   act(room, room.hostId, { type: 'next', voteRound, confirmed: true }, 3000)
 }
 
-test('방장만 설정과 진행을 관리하고 대기실에서 방장이 나가면 다음 참여자가 이어받아요', () => {
+test('방장만 설정과 진행을 관리하고 일반 퇴장으로 방장 권한이 이전되지 않아요', () => {
   const room = lobby(2)
   expect(() => act(room, 'p0', { type: 'start' }, 0)).toThrow()
   expect(() => viewRoom(room, 'unknown')).toThrow()
   expect(() => act(room, 'p1', { type: 'settings', settings: room.settings }, 0)).toThrow()
   room.players.push({ id: 'p2', name: '새 참여자' }, { id: 'p3', name: '다음 참여자' })
   expect(() => act(room, 'p1', { type: 'start' }, 0)).toThrow()
-  removePlayer(room, 'p0')
-  expect(room.hostId).toBe('p1')
-  act(room, 'p1', { type: 'start' }, 0)
+  expect(() => removePlayer(room, 'p0')).toThrow()
+  removePlayer(room, 'p1')
+  expect(room.hostId).toBe('p0')
+  act(room, 'p0', { type: 'start' }, 0)
   expect(() => act(room, 'p2', { type: 'skip' }, 0)).toThrow()
   expect(() => act(room, 'p2', { type: 'abort' }, 0)).toThrow()
   expect(() => configure(room, { jobs: false })).toThrow()
-  act(room, 'p1', { type: 'abort' }, 0)
+  act(room, 'p0', { type: 'abort' }, 0)
   expect(room.phase).toBe('lobby')
   expect(room.settings.excluded).toEqual(expansionIds)
 })

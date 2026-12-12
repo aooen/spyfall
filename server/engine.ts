@@ -209,10 +209,8 @@ function finish(room: Room, winner: 'spies' | 'citizens', guess?: string) {
 }
 
 export function removePlayer(room: Room, id: string, _now = Date.now()) {
+  ensure(room.hostId !== id, '방장이 나가면 방을 닫아야 해요.')
   room.players = room.players.filter((p) => p.id !== id)
-  if (room.hostId === id && room.players.length) {
-    room.hostId = (room.players.find((player) => !player.ai) ?? room.players[0]).id
-  }
   if (room.phase === 'lobby') normalizeCounts(room)
   // Explicit departures never rewrite the roster or change a role that was already dealt.
   if (room.phase === 'guess' && room.round!.caughtId === id) finish(room, 'citizens')

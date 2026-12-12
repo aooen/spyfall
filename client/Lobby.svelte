@@ -101,7 +101,9 @@
       <p class="mb-1 text-sm font-semibold text-gold">대기실</p>
       <h1>{room.name}</h1>
     </div>
-    <button class="pill shrink-0" onclick={() => (modal = 'leave')}><LogOut size={16} />나가기</button>
+    <button class="pill shrink-0" onclick={() => (modal = 'leave')}>
+      <LogOut size={16} />{host ? '방 닫기' : '나가기'}
+    </button>
   </div>
   <section class="panel">
     <h2 class="section-heading"><SlidersHorizontal size={20} />게임 설정</h2>
@@ -202,13 +204,24 @@
 </main>
 
 {#if modal === 'leave'}
-  <Confirm
-    title="방에서 나갈까요?"
-    detail={host && n > 1 ? '다음 참여자에게 방장 권한이 넘어가요.' : '방 목록으로 돌아갑니다.'}
-    label="나가기"
-    action={{ type: 'leave' }}
-    {close}
-  />
+  {#if host}
+    <Confirm
+      title="방을 닫을까요?"
+      detail="이 방이 삭제되고 모든 참여자가 방 목록으로 돌아가요."
+      label="방 닫기"
+      danger
+      action={{ type: 'leave' }}
+      {close}
+    />
+  {:else}
+    <Confirm
+      title="방에서 나갈까요?"
+      detail="방 목록으로 돌아갑니다."
+      label="나가기"
+      action={{ type: 'leave' }}
+      {close}
+    />
+  {/if}
 {:else if modal === 'kick' && kick}
   <Confirm
     title="참여자를 내보낼까요?"

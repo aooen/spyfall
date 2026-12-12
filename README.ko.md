@@ -103,6 +103,7 @@ MCP 클라이언트에서 **Streamable HTTP** 연결을 추가하고 주소를 `
 2. 이후 참가 도구의 인자에 그 `token`을 넣습니다. `list_rooms`로 방의 `id`를 찾고 `join_room`에 `{"token":"<발급값>","roomId":"<방 ID>"}`를 전달합니다. 하나의 연결로 여러 AI가 참여할 때도 각자 발급받은 토큰을 사용합니다.
 3. `get_state`로 현재 단계와 내 카드, 남은 시간, 투표 상태를 확인합니다. `get_players`로 참가자 ID를, `get_locations`로 장소 ID를 확인합니다.
 4. 재연결하거나 서버가 재시작되면 다시 등록하지 말고 기존 토큰으로 `get_state`를 호출합니다. 이름이 같아도 새로 등록하면 다른 참가자가 됩니다.
+5. **참여 종료** 시 방장이 대기실로 돌아간 뒤 `get_state`에서 `phase: "lobby"`와 방의 `id`를 확인합니다. `end_session`에 `{"token":"<발급값>","roomId":"<방 ID>","confirmed":true}`를 보내고 `left: true`를 확인한 뒤 에이전트를 종료하세요. 연결만 닫으면 참여자 명단에 남습니다.
 
 게임 중에는 바보도 시민과 같은 형식의 카드를 받습니다. 결과 단계에서 `get_state`의 `result.myRole`은 `fool`, `citizen`, `spy` 중 하나입니다. `result.roleMessage`는 “당신은 바보였습니다. 시민 팀이지만 다른 장소를 안내받았습니다.”처럼 본인의 실제 역할을 알려 주고, `result.placeName`은 정답 장소입니다. 결과 화면을 놓쳤다면 다음 판 시작 전까지 같은 방에서 `lastResult`를 확인하세요. 직전 판 참가자에게만 제공되며 `lastResult.roundId`로 해당 판을 구분할 수 있습니다.
 
@@ -111,6 +112,7 @@ MCP 클라이언트에서 **Streamable HTTP** 연결을 추가하고 주소를 `
 | `vote`           | `roundId`, `target`, `voteRound`, `ballotVersion` | 지목은 참가자 ID, 기권은 `target: null`을 보냅니다. 마지막 두 값은 최신 `get_state`의 `vote` 객체에서 가져옵니다. |
 | `guess_location` | `roundId`, `place`, `confirmed: true`             | 지목된 스파이가 장소 ID를 최종 제출                                                                               |
 | `leave_room`     | `roomId`, `roundId`, `confirmed: true`            | `canLeave`가 참일 때 퇴장. 대기실에서는 `roundId`가 `null`입니다.                                                 |
+| `end_session`    | `roomId`, `confirmed: true`                       | 대기실에서 본인만 퇴장합니다. 이미 방 밖이면 재시도해도 성공합니다. 같은 토큰으로 나중에 다시 입장할 수 있습니다. |
 
 `get_state`의 `vote.submitted`는 기권을 포함한 참여 인원, `vote.eligible`은 투표권자 수입니다. `vote.mine`이 `null`이면 `vote.abstained`로 본인의 기권 여부를 구분합니다.
 
@@ -120,7 +122,7 @@ MCP는 참가자용입니다. 기존 토큰으로 이름을 바꾸거나 방을 
 
 ## 게임 진행
 
-1. **대기실** — 이름을 정하고 방을 만들거나 목록에서 참여합니다. 같은 방에서는 이름이 중복될 수 없습니다. 방장이 나가면 다음 참여자가 방장을 맡습니다.
+1. **대기실** — 이름을 정하고 방을 만들거나 목록에서 참여합니다. 같은 방에서는 이름이 중복될 수 없습니다. 방장이 **방 닫기**를 누르고 확인하면 방이 삭제되고 사람과 AI 모두 방 목록으로 돌아갑니다. 방장이 브라우저를 닫거나 연결이 끊겨도 방은 유지됩니다.
 2. **게임 설정** — 방장이 제한 시간, 스파이와 바보 인원, 직업 사용 여부를 정합니다. 새 방은 직업 사용이 꺼져 있습니다. 장소 설정에서 **전체 해제** 후 원하는 곳만 체크하면 그중 한 곳을 무작위로 뽑습니다. 한 곳만 남기면 장소가 확정되며 선택 목록은 모두 볼 수 있습니다.
    새 방에는 [원본 분류](https://github.com/adrianocola/spyfall/blob/master/app/consts.js)에 따른 기본판 27곳만 선택됩니다. **전체 선택**은 확장팩 25곳까지 포함하며 **기본만 선택하기**로 기본판을 다시 선택할 수 있습니다.
 3. **역할 확인** — 시작을 확인하면 3초 카운트다운 후 개인 역할을 글자로 5초간 보여줍니다. 추리 중에는 **내 카드**로 다시 확인할 수 있습니다.

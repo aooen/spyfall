@@ -212,6 +212,11 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     switch (action.type) {
       case 'leave':
         requireThat(phase === 'lobby' || (!host && time - seen >= 60_000), '지금은 방에서 나갈 수 없어요.')
+        if (host) {
+          db.query('UPDATE members SET roomId=NULL WHERE roomId=?').run(roomId)
+          db.query('DELETE FROM rooms WHERE id=?').run(roomId)
+          return
+        }
         removePlayer(room, me.id, time)
         associate(me.id, null)
         break
