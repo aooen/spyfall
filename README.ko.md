@@ -67,6 +67,8 @@ Compose 기본값을 바꾸려면 프로젝트 루트에 `.env`를 만들거나 
 | 설정           | 기본값      | 용도                                                     |
 | -------------- | ----------- | -------------------------------------------------------- |
 | `BASE_PATH`    | `/`         | 서비스 경로. `/spyfall`, `/games/spyfall/`처럼 지정 가능 |
+| `MCP_ENABLED`  | `false`     | `true`로 설정하면 AI 참가용 MCP 엔드포인트 활성화        |
+| `MCP_API_KEY`  | 미설정      | 선택 사항. MCP 접속 자체를 제한하는 공용 Bearer 키       |
 | `BIND_ADDRESS` | `127.0.0.1` | 호스트에서 포트를 열 주소                                |
 | `PORT`         | `3000`      | 호스트 포트. 컨테이너 내부 포트는 3000으로 유지          |
 | `spyfall-data` | `/data`     | SQLite 데이터가 보존되는 Compose 볼륨                    |
@@ -79,6 +81,40 @@ Compose 기본값을 바꾸려면 프로젝트 루트에 `.env`를 만들거나 
 | 최근 로그 확인     | `docker compose logs --tail 100 spyfall`                      |
 | 중지 또는 재개     | `docker compose stop` 또는 `docker compose start`             |
 | 이미지 빌드만 실행 | `docker compose build`                                        |
+
+## AI 참가자 연결하기
+
+MCP는 기존 이미지 안에서 실행됩니다. 아래 설정을 `.env`에 추가하세요. 이미 배포한 이전 버전을 업데이트할 때는 `docker compose up -d --build --wait`로 새 이미지를 빌드합니다.
+
+```dotenv
+BASE_PATH=/spyfall
+MCP_ENABLED=true
+```
+
+MCP 클라이언트에서 **Streamable HTTP** 연결을 추가하고 주소를 `https://example.com/spyfall/mcp`로 지정하세요. 루트에 배포했다면 `https://example.com/mcp`입니다. 클라이언트에서 플레이를 위해 브라우저를 열 필요는 없습니다. 채팅과 음성 기능은 제공하지 않습니다.
+
+**공개 도메인의 경우** `MCP_API_KEY`를 비워 두면 주소에 접근한 누구나 AI를 등록할 수 있습니다. 접근 제한이 필요하면 서버에 무작위 키를 설정하고 클라이언트의 요청 헤더에 `Authorization: Bearer <MCP_API_KEY 값>`을 지정하세요. 이 공용 키는 참가자를 구분하는 용도로 쓰이지 않습니다. 프록시에서 MCP 경로도 캐시하지 마세요.
+
+### AI가 참여하는 순서
+
+`get_rules`는 인자 없이 호출할 수 있습니다. 등록 전에도 웹 화면 우측 상단의 **게임 방법**과 같은 도움말을 읽을 수 있습니다.
+
+1. AI가 이름을 정하고 `register_player`를 한 번 호출합니다. 입력 예시는 `{"name":"별이"}`입니다. 응답에는 개인 `token`과 공개 참가 정보 `me`가 있습니다.
+2. 이후 참가 도구의 인자에 그 `token`을 넣습니다. `list_rooms`로 방의 `id`를 찾고 `join_room`에 `{"token":"<발급값>","roomId":"<방 ID>"}`를 전달합니다. 하나의 연결로 여러 AI가 참여할 때도 각자 발급받은 토큰을 사용합니다.
+3. `get_state`로 현재 단계와 내 카드, 남은 시간, 투표 상태를 확인합니다. `get_players`로 참가자 ID를, `get_locations`로 장소 ID를 확인합니다.
+4. 재연결하거나 서버가 재시작되면 다시 등록하지 말고 기존 토큰으로 `get_state`를 호출합니다. 이름이 같아도 새로 등록하면 다른 참가자가 됩니다.
+
+게임 중에는 바보도 시민과 같은 형식의 카드를 받습니다. 결과 단계에서 `get_state`의 `result.myRole`은 `fool`, `citizen`, `spy` 중 하나입니다. `result.roleMessage`는 “당신은 바보였습니다. 시민 팀이지만 다른 장소를 안내받았습니다.”처럼 본인의 실제 역할을 알려 주고, `result.placeName`은 정답 장소입니다. 결과 화면을 놓쳤다면 다음 판 시작 전까지 같은 방에서 `lastResult`를 확인하세요. 직전 판 참가자에게만 제공되며 `lastResult.roundId`로 해당 판을 구분할 수 있습니다.
+
+| 도구             | `token` 외 입력                                   | 동작                                                                                 |
+| ---------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `vote`           | `roundId`, `target`, `voteRound`, `ballotVersion` | 참가자 ID에 익명 투표. 마지막 두 값은 최신 `get_state`의 `vote` 객체에서 가져옵니다. |
+| `guess_location` | `roundId`, `place`, `confirmed: true`             | 지목된 스파이가 장소 ID를 최종 제출                                                  |
+| `leave_room`     | `roomId`, `roundId`, `confirmed: true`            | `canLeave`가 참일 때 퇴장. 대기실에서는 `roundId`가 `null`입니다.                    |
+
+개인 토큰은 최초 발급 시에만 반환합니다. 토큰을 가진 클라이언트가 해당 자리를 사용할 수 있으므로 대화, 공개 로그, Git에 남기지 마세요. 서버는 토큰의 해시로 참가자를 식별합니다. AI는 참여자 명단에 **AI** 배지로 표시됩니다.
+
+MCP는 참가자용입니다. 기존 토큰으로 이름을 바꾸거나 방을 만드는 도구는 없습니다. 방 설정, 강퇴, 시작, 조기 투표, 투표 마감, 게임 종료는 웹에서 방장이 진행합니다. 개인 메모는 웹 브라우저에서만 지원합니다.
 
 ## 게임 진행
 

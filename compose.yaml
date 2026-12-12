@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     environment:
       BASE_PATH: '${BASE_PATH:-/}'
+      MCP_ENABLED: '${MCP_ENABLED:-false}'
+      MCP_API_KEY: '${MCP_API_KEY:-}'
     ports:
       - '${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000'
     volumes:

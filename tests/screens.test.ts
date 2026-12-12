@@ -6,6 +6,26 @@ import type { RoomView } from '../shared'
 
 Bun.plugin(sveltePlugin('server'))
 const { default: Game } = await import('../client/Game.svelte')
+const { default: Lobby } = await import('../client/Lobby.svelte')
+
+test('AI 배지는 대기실과 투표에서 해당 참가자 옆에만 표시해요', () => {
+  const me = { id: 'human', name: '사람' }
+  const lobby = createRoom('id', '모임', me)
+  lobby.players.push({ id: 'bot', name: '별이', ai: true })
+  const room = { ...viewRoom(lobby, me.id), canLeave: true, revision: 1 }
+  const html = render(Lobby, { props: { me, room } }).body
+  expect(html.match(/class="ai-badge"/g)).toHaveLength(1)
+  const vote = {
+    voteRound: 1,
+    ballotVersion: 0,
+    mine: null,
+    canVote: true,
+    tally: room.players.map((p) => ({ id: p.id, count: 0 })),
+  }
+  const ballot = screen({ ...room, phase: 'vote', vote })
+  expect(ballot.match(/class="ai-badge"/g)).toHaveLength(1)
+  expect(ballot.indexOf('ai-badge')).toBeGreaterThan(ballot.indexOf('별이'))
+})
 
 function screen(state: Partial<RoomView>) {
   const players = Array.from({ length: 13 }, (_, i) => ({ id: 'p' + i, name: '참여자' + i }))

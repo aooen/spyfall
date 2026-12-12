@@ -4,7 +4,11 @@ import { createApp } from './app'
 
 const dbPath = process.env.DB_PATH || 'data/spyfall.sqlite'
 if (!existsSync(dirname(dbPath))) mkdirSync(dirname(dbPath), { recursive: true })
-const { app, prefix } = createApp({ dbPath, basePath: process.env.BASE_PATH })
+const { app, prefix } = createApp({
+  dbPath,
+  basePath: process.env.BASE_PATH,
+  mcpKey: process.env.MCP_ENABLED === 'true' ? (process.env.MCP_API_KEY ?? '') : undefined,
+})
 for (const name of [
   'index.html',
   'main.js',

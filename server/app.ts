@@ -4,10 +4,11 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Command, Player, State, Summary } from '../shared'
 import { act, advance, createRoom, removePlayer, viewRoom, type Room } from './engine'
+import { createMcpHandler } from './mcp'
 
 type Member = Player & { roomId: string | null }
 type Row = { body: string; seen: number; revision: number }
-type Options = { dbPath: string; now?: () => number; basePath?: string }
+type Options = { dbPath: string; now?: () => number; basePath?: string; mcpKey?: string }
 const stale = '방 상태가 바뀌었어요. 다시 확인해 주세요.'
 
 function requireThat(value: unknown, message = stale): asserts value {
@@ -25,11 +26,12 @@ function label(input: unknown, max: number) {
   return name
 }
 
-export function createApp({ dbPath, now = Date.now, basePath = '' }: Options) {
+export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Options) {
   const prefix = basePath.replace(/\/+$/, '')
   if (!/^(?:\/[a-zA-Z0-9_~-][a-zA-Z0-9._~-]*)*$/.test(prefix)) {
     throw new Error('BASE_PATH는 /spyfall 또는 /games/spyfall 같은 경로로 지정해 주세요.')
   }
+  const mcp = mcpKey === undefined ? null : createMcpHandler(mcpKey)
   const db = new Database(dbPath, { create: true, strict: true })
   db.exec(
     [
@@ -111,30 +113,43 @@ export function createApp({ dbPath, now = Date.now, basePath = '' }: Options) {
     return me
   }
 
-  function snapshot(me: Member | null, time: number): State {
-    const state: State = { now: time, version: version(), me: me && { id: me.id, name: me.name } }
+  function lobbyList() {
+    return db
+      .query<Row, []>("SELECT body FROM rooms WHERE phase='lobby' ORDER BY rowid DESC")
+      .all()
+      .map(({ body }): Summary => {
+        const room: Room = JSON.parse(body)
+        return {
+          id: room.id,
+          name: room.name,
+          count: room.players.length,
+          host: room.players.find((p) => p.id === room.hostId)!.name,
+        }
+      })
+  }
+  function identity(me: Member, secret: string): Player {
+    return { id: me.id, name: me.name, ...(secret.startsWith('ai:') ? { ai: true } : {}) }
+  }
+  function snapshot(me: Member | null, time: number, secret = '') {
+    const state: State & { lastResult?: Room['lastResult'] } = {
+      now: time,
+      version: version(),
+      me: me && identity(me, secret),
+    }
     if (!me) return state
     if (me.roomId) {
       const { body, seen, revision } = read(me.roomId)
       const room: Room = JSON.parse(body)
+      if (state.me?.ai && room.phase === 'lobby' && room.lastResult?.aiIds.includes(me.id)) {
+        state.lastResult = room.lastResult
+      }
       state.room = {
         ...viewRoom(room, me.id),
         revision,
         canLeave: room.phase === 'lobby' || (room.hostId !== me.id && time - seen >= 60_000),
       }
     } else {
-      state.rooms = db
-        .query<Row, []>("SELECT body FROM rooms WHERE phase='lobby' ORDER BY rowid DESC")
-        .all()
-        .map(({ body }): Summary => {
-          const room: Room = JSON.parse(body)
-          return {
-            id: room.id,
-            name: room.name,
-            count: room.players.length,
-            host: room.players.find((p) => p.id === room.hostId)!.name,
-          }
-        })
+      state.rooms = lobbyList()
     }
     return state
   }
@@ -151,7 +166,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '' }: Options) {
         return
       }
       requireThat(me, '먼저 이름을 정해 주세요.')
-      const player = { id: me.id, name: me.name }
+      const player = identity(me, secret)
       if (action.type === 'create') {
         const room = createRoom(randomUUID(), label(action.name, 30), player)
         save(room, time)
@@ -168,7 +183,9 @@ export function createApp({ dbPath, now = Date.now, basePath = '' }: Options) {
         '같은 이름이 있어요. 다른 이름으로 참여해 주세요.',
       )
       room.players.push(player)
-      save(room, row.seen)
+      // A participant-only MCP client cannot operate the host controls.
+      if (!player.ai && room.players.find((p) => p.id === room.hostId)?.ai) room.hostId = player.id
+      save(room, room.hostId === player.id ? time : row.seen)
       associate(me.id, room.id)
       return
     }
@@ -243,6 +260,38 @@ export function createApp({ dbPath, now = Date.now, basePath = '' }: Options) {
     await next()
   })
   app.get(prefix + '/health', (c) => c.text('ok'))
+  if (mcp) {
+    app.all(prefix + '/mcp', bodyLimit({ maxSize: 65536 }), (c) =>
+      mcp(c.req.raw, (secret) => {
+        const time = now()
+        const me = sync(secret, time, true)
+        const state = snapshot(me, time, secret)
+        return {
+          state,
+          rooms: () => state.rooms ?? lobbyList(),
+          execute(action) {
+            const room = state.room
+            commit(
+              secret,
+              me,
+              {
+                key: randomUUID().replaceAll('-', ''),
+                roomId: room?.id ?? null,
+                phase: room?.phase ?? null,
+                roundId: room?.roundId ?? null,
+                revision: room?.revision,
+                ballotVersion: room?.vote?.ballotVersion,
+                action,
+              },
+              time,
+            )
+            wake()
+            return snapshot(member(secret), time, secret)
+          },
+        }
+      }),
+    )
+  }
   app.get(prefix + '/api/state', async (c) => {
     const secret = c.get('secret')
     let time = now()

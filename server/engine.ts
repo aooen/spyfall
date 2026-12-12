@@ -23,6 +23,7 @@ export type Room = Pick<
   'id' | 'name' | 'hostId' | 'players' | 'settings' | 'phase' | 'roundId' | 'deadline'
 > & {
   round: Round | null
+  lastResult?: { roundId: string; result: NonNullable<Round['result']>; aiIds: string[] }
 }
 
 export function createRoom(id: string, name: string, host: Player): Room {
@@ -136,6 +137,7 @@ function start(room: Room, now: number) {
     ballotVersions: {},
     voteRound: 1,
   }
+  delete room.lastResult
   room.roundId = randomUUID()
   room.phase = 'countdown'
   room.deadline = now + 3000
@@ -144,6 +146,8 @@ function start(room: Room, now: number) {
 function toLobby(room: Room) {
   const { settings, round } = room
   if (round?.result) {
+    const aiIds = round.roster.filter((p) => p.ai).map((p) => p.id)
+    if (aiIds.length && room.roundId) room.lastResult = { roundId: room.roundId, result: round.result, aiIds }
     settings.excluded.push(round.place)
     if (settings.excluded.length === places.length) settings.excluded = [round.place]
   }
@@ -196,7 +200,9 @@ function finish(room: Room, now: number, winner: 'spies' | 'citizens', guess?: s
 
 export function removePlayer(room: Room, id: string, now = Date.now()) {
   room.players = room.players.filter((p) => p.id !== id)
-  if (room.hostId === id && room.players.length) room.hostId = room.players[0].id
+  if (room.hostId === id && room.players.length) {
+    room.hostId = (room.players.find((player) => !player.ai) ?? room.players[0]).id
+  }
   if (room.phase === 'lobby') normalizeCounts(room)
   // Explicit departures never rewrite the roster or change a role that was already dealt.
   if (room.phase === 'guess' && room.round!.caughtId === id) finish(room, now, 'citizens')

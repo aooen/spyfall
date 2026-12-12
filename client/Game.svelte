@@ -24,8 +24,8 @@
   const result = $derived(room.result)
   const card = $derived(room.card)
   const canSkip = $derived(['countdown', 'reveal', 'play'].includes(phase))
-  const roster = $derived(new Map(room.players.map((p) => [p.id, p.name])))
-  const playerName = (id: string) => roster.get(id)
+  const roster = $derived(new Map(room.players.map((p) => [p.id, p])))
+  const playerName = (id: string) => roster.get(id)?.name
   const caught = $derived(room.caughtId && playerName(room.caughtId))
   const tied = $derived(vote && vote.tally[0].count > 0 && vote.tally[0].count === vote.tally[1]?.count)
   const parts = {
@@ -166,6 +166,7 @@
           <span>
             {item.name}{#if item.id === me.id}
               (나){/if}
+            {#if !mapTab && roster.get(item.id)?.ai}<span class="ai-badge ml-2">AI</span>{/if}
           </span>
           {#if showMarks}{@render memo(item.id, item.name)}{/if}
         </div>
@@ -189,6 +190,7 @@
           >
             <span class="flex min-w-0 flex-1 items-center gap-2 text-left font-bold">
               <span>{playerName(row.id)}{row.id === me.id ? ' (나)' : ''}</span>
+              {#if roster.get(row.id)?.ai}<span class="ai-badge">AI</span>{/if}
               {#if row.id === vote.mine}<Check size={18} strokeWidth={3} />{/if}
             </span>
             <span class="sr-only">{row.count}표</span>
@@ -265,15 +267,21 @@
       {/if}
       <section class="panel text-left">
         <h2 class="text-gold">스파이 · {result.spies.length}명</h2>
-        <p class="mt-2 text-lg">{result.spies.map(playerName).join(', ')}</p>
+        <p class="mt-2 text-lg">{@render names(result.spies)}</p>
         <hr class="my-5 border-white/10" />
         <h2 class="text-gold">바보 · {result.fools.length}명 <small class="secondary">시민 팀</small></h2>
-        <p class="mt-2 text-lg">{result.fools.map(playerName).join(', ') || '없음'}</p>
+        <p class="mt-2 text-lg">{@render names(result.fools)}</p>
       </section>
       <p class="secondary mt-7">{remaining}초 뒤 대기실로 돌아가요.</p>
     </main>
   {/if}
 </div>
+
+{#snippet names(ids: string[])}
+  {#each ids as id, i (id)}
+    {i ? ', ' : ''}{playerName(id)}{#if roster.get(id)?.ai}<span class="ai-badge ml-1">AI</span>{/if}
+  {:else}없음{/each}
+{/snippet}
 
 {#if modal === 'manage'}
   <Modal title="게임 관리" {close}>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { gameRules } from '../shared'
   import BookOpen from '@lucide/svelte/icons/book-open'
   import UserRound from '@lucide/svelte/icons/user-round'
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
@@ -78,26 +79,9 @@
   {#if help}
     <Modal title="게임 방법" close={() => (help = false)}>
       <ol class="rules space-y-5">
-        <li>
-          <strong>같은 방에 모여요</strong>3명 이상이 각자 휴대폰으로 참여해요. 방장이 설정을 정하고 게임을
-          시작해요.
-        </li>
-        <li>
-          <strong>역할을 혼자 확인해요</strong>시민은 장소를 알고 스파이는 몰라요. 바보는 다른 장소를 안내받은
-          시민 팀이에요.
-        </li>
-        <li>
-          <strong>말로 질문을 주고받아요</strong>장소를 직접 말하지 않고 상대가 같은 장소에 있는지 추리해요.
-          스파이는 정체를 숨기고 장소를 알아내세요.
-        </li>
-        <li>
-          <strong>익명 투표로 스파이를 찾아요</strong>스파이를 제외한 모두가 투표해요. 공동 1위가 나오면
-          그중에서 재투표해요.
-        </li>
-        <li>
-          <strong>마지막 추측으로 승부를 가려요</strong>지목된 스파이가 장소를 틀려야 시민 팀이 이겨요. 장소를
-          맞히거나 다른 사람이 지목되면 스파이 팀이 이겨요.
-        </li>
+        {#each gameRules as rule (rule.title)}
+          <li><strong>{rule.title}</strong>{rule.text}</li>
+        {/each}
       </ol>
       <button class="primary mt-6 w-full" onclick={() => (help = false)}>확인했어요</button>
     </Modal>

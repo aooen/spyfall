@@ -381,6 +381,23 @@
     padding: 1px 6px;
     color: #dae5ff;
   }
+  .ai-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    vertical-align: middle;
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    background: #303967;
+    color: #d4daff;
+  }
+  .paper .ai-badge {
+    background: #e5eaff;
+    color: #394a9b;
+  }
   .icon-button {
     height: 42px;
     width: 42px;

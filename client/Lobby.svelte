@@ -160,6 +160,7 @@
       <div class="player flex items-center gap-2">
         <span class="avatar">{[...p.name][0]}</span>
         <b>{p.name}</b>
+        {#if p.ai}<span class="ai-badge">AI</span>{/if}
         {#if p.id === me.id}<small class="badge">나</small>{/if}
         {#if p.id === room.hostId}<span class="ml-auto inline-flex items-center gap-1 text-sm text-gold">
             <Crown size={16} />방장

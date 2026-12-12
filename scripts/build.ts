@@ -25,6 +25,8 @@ const notices = [
   'assets/LICENSE-spyfall.txt',
   'node_modules/hono/LICENSE',
   'node_modules/pretendard/dist/LICENSE.txt',
+  'node_modules/@modelcontextprotocol/sdk/LICENSE',
+  'node_modules/zod/LICENSE',
   'node_modules/@lucide/svelte/LICENSE',
   'node_modules/svelte/LICENSE.md',
 ]

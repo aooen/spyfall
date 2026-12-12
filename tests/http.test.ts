@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../server/app'
-import { places, type Action, type Command, type State } from '../shared'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { gameRules, places, type Action, type Command, type State } from '../shared'
 
 let app: ReturnType<typeof createApp>
 let directory: string
@@ -283,3 +285,184 @@ test('a minute without a host heartbeat enables leaving but never removes player
   expect((await state(guest, leave())).room).toBeFalsy()
   expect((await state(host)).room!.phase).toBe('play')
 })
+
+test('MCP is opt-in, scoped to the configured path and rejects unauthenticated requests', async () => {
+  expect((await app.app.request('/mcp')).status).toBe(404)
+  const scoped = createApp({ dbPath: ':memory:', mcpKey: 'test-key', basePath: '/spyfall' })
+  try {
+    expect((await scoped.app.request('/mcp')).status).toBe(404)
+    const endpoint = '/spyfall/mcp'
+    expect((await scoped.app.request(endpoint)).status).toBe(401)
+    expect((await scoped.app.request(endpoint, { headers: { Authorization: 'Bearer wrong' } })).status).toBe(
+      401,
+    )
+    const headers = { Authorization: 'Bearer test-key' }
+    expect((await scoped.app.request(endpoint, { headers })).status).toBe(405)
+    expect(
+      (await scoped.app.request(endpoint, { headers: { ...headers, Origin: 'https://example.com' } })).status,
+    ).toBe(403)
+  } finally {
+    scoped.close()
+  }
+})
+
+test('MCP reveals actual roles only at results and recovers a missed result for its participants', async () => {
+  app.close()
+  const open = () => createApp({ dbPath: join(directory, 'test.sqlite'), now: () => now, mcpKey: '' })
+  app = open()
+  const { host, view } = await lobby(1)
+  async function call(name: string, args: Record<string, unknown>) {
+    const response = await app.app.request('/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    })
+    const { result } = (await response.json()) as {
+      result: { isError?: boolean; content: { text: string }[] }
+    }
+    expect(result.isError).not.toBe(true)
+    return JSON.parse(result.content[0].text)
+  }
+  async function joinBot(name: string) {
+    const { token } = await call('register_player', { name })
+    await call('join_room', { token, roomId: view.id })
+    return { token }
+  }
+  // Two fools guarantee an AI fool even if the human host gets the other card.
+  const bots = await Promise.all(Array.from({ length: 9 }, (_, i) => joinBot('AI' + i)))
+  const lobbyRoom = (await state(host)).room!
+  const settings = { ...lobbyRoom.settings, spies: 3, fools: 2, pinned: 'bank' }
+  const ready = (await state(host, command({ type: 'settings', settings }, lobbyRoom))).room!
+  const started = (await state(host, command({ type: 'start' }, ready))).room!
+  now += 8100
+  const playing = await Promise.all(bots.map((b) => call('get_state', b)))
+  const fool = playing.findIndex((s) => !s.card.spy && s.card.place !== 'bank')
+  const citizen = playing.findIndex((s) => s.card.place === 'bank')
+  const spy = playing.findIndex((s) => s.card.spy)
+  expect(playing[fool].card.spy).toBe(false)
+  expect(Object.keys(playing[fool].card).sort()).toEqual(Object.keys(playing[citizen].card).sort())
+  expect(playing[fool]).not.toHaveProperty('result')
+  expect(playing[fool]).not.toHaveProperty('lastResult')
+  const voting = (await state(host, command({ type: 'skip' }, (await state(host)).room))).room!
+  expect(await call('get_state', bots[fool])).not.toHaveProperty('result')
+  await call('vote', {
+    ...bots[citizen],
+    target: playing[fool].me.id,
+    roundId: started.roundId,
+    voteRound: 1,
+    ballotVersion: 0,
+  })
+  const web = await state(host, command({ type: 'next', voteRound: 1 }, voting))
+  expect(web.room?.result).not.toHaveProperty('myRole')
+  const { result } = await call('get_state', bots[fool])
+  expect(result.myRole).toBe('fool')
+  expect(result.roleMessage).toContain('당신은 바보였습니다')
+  expect(result.placeName).toBe(playing[citizen].card.placeName)
+  expect((await call('get_state', bots[citizen])).result.myRole).toBe('citizen')
+  now += 16000
+  app.close()
+  app = open()
+  expect((await call('get_state', bots[spy])).lastResult.myRole).toBe('spy')
+  expect((await call('get_state', bots[fool])).lastResult).toEqual({ ...result, roundId: started.roundId })
+  expect(await call('get_state', await joinBot('신규'))).not.toHaveProperty('lastResult')
+  const returned = await state(host)
+  expect(returned).not.toHaveProperty('lastResult')
+  expect(returned.room).not.toHaveProperty('lastResult')
+  await state(host, command({ type: 'start' }, returned.room))
+  expect(await call('get_state', bots[fool])).not.toHaveProperty('lastResult')
+})
+
+test('MCP shares web rules and keeps separate persistent seats and cards', async () => {
+  const tokens: string[] = []
+  function reopen() {
+    app.close()
+    app = createApp({ dbPath: join(directory, 'test.sqlite'), now: () => now, mcpKey: '' })
+  }
+  reopen()
+  const { host, view } = await lobby(1)
+  const clients = await Promise.all(
+    [0, 1, 2].map(async () => {
+      const client = new Client({ name: 'test', version: '1.0.0' })
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+          fetch: async (url, init) => app.fetch(new Request(url, init)),
+        }),
+      )
+      return client
+    }),
+  )
+  async function call(i: number, name: string, args: Record<string, unknown> = {}, fail = false) {
+    const result = await clients[i].callTool({ name, arguments: { token: tokens[i], ...args } })
+    const text = (result.content as { text: string }[])[0].text
+    expect(Boolean(result.isError), text).toBe(fail)
+    return fail ? text : JSON.parse(text)
+  }
+  try {
+    expect((await clients[0].listTools()).tools.map((t) => t.name).sort()).toEqual([
+      'get_locations',
+      'get_players',
+      'get_rules',
+      'get_state',
+      'guess_location',
+      'join_room',
+      'leave_room',
+      'list_rooms',
+      'register_player',
+      'vote',
+    ])
+    expect(await call(0, 'get_rules')).toEqual(gameRules)
+    await call(0, 'get_state', {}, true)
+    await call(0, 'list_rooms', { token: randomBytes(32).toString('hex') }, true)
+    for (let i = 0; i < 3; i++) {
+      const { me, token } = await call(0, 'register_player', { name: '로봇' + i })
+      expect(me).toMatchObject({ name: '로봇' + i, ai: true })
+      expect(token).toMatch(/^[a-f0-9]{64}$/)
+      tokens.push(token)
+    }
+    expect(new Set(tokens).size).toBe(3)
+    expect((await call(0, 'list_rooms'))[0].id).toBe(view.id)
+    expect(Object.keys(await call(0, 'get_locations'))).toHaveLength(52)
+    for (let i = 0; i < 3; i++) await call(i, 'join_room', { roomId: view.id })
+    const room = (await state(host)).room!
+    expect(room.players.map((p) => !!p.ai)).toEqual([false, true, true, true])
+    expect(await call(1, 'get_players')).toEqual(room.players)
+    expect((await state(tokens[0])).me).toBeNull()
+    for (const token of tokens) expect(JSON.stringify(room)).not.toContain(token)
+    await state(host, command({ type: 'start' }, room))
+    now += 8100
+    const cards = await Promise.all(clients.map((_, i) => call(i, 'get_state')))
+    const spy = cards.findIndex((s) => s.card.spy)
+    const voter = cards.findIndex((s) => !s.card.spy)
+    const roundId = cards[voter].roundId
+    if (spy >= 0) expect(cards[spy].card).toEqual({ spy: true })
+    expect(cards[voter]).not.toHaveProperty('notes')
+    reopen()
+    expect((await call(1, 'get_state', { token: tokens[0] })).me).toEqual(room.players[1])
+    expect((await call(voter, 'get_state')).card).toEqual(cards[voter].card)
+    const playing = (await state(host)).room!
+    const voting = (await state(host, command({ type: 'skip' }, playing))).room!
+    const target = spy < 0 ? room.hostId : cards[spy].me.id
+    const ballot = { roundId, target, ballotVersion: 0, voteRound: 1 }
+    if (spy >= 0) await call(spy, 'vote', ballot, true)
+    expect((await call(voter, 'vote', ballot)).mine).toBe(target)
+    await call(voter, 'vote', ballot, true)
+    const guess = (await state(host, command({ type: 'next', voteRound: 1 }, voting))).room!
+    expect(guess.phase).toBe('guess')
+    const input = { roundId, place: cards[voter].card.place, confirmed: true }
+    await call(voter, 'guess_location', input, true)
+    if (spy >= 0) {
+      await call(spy, 'guess_location', { ...input, confirmed: false }, true)
+      expect((await call(spy, 'guess_location', input)).winner).toBe('spies')
+    } else await state(host, command({ type: 'guess', place: input.place }, guess))
+    now += 16000
+    await call(0, 'leave_room', { roomId: room.id, roundId: null, confirmed: true })
+    expect((await state(host)).room?.players).toHaveLength(3)
+  } finally {
+    await Promise.all(clients.map((client) => client.close()))
+  }
+}, 10000)
