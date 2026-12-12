@@ -9,7 +9,7 @@
   import Ellipsis from '@lucide/svelte/icons/ellipsis'
   import Trophy from '@lucide/svelte/icons/trophy'
   import Timer from '@lucide/svelte/icons/timer'
-  import { places, resultRole, type Player } from '../shared'
+  import { places, resultRole, teamNames, type Player } from '../shared'
   import { clock, send, ui, notify, placeName, type Joined } from './session.svelte'
   import Modal from './Modal.svelte'
   import Confirm from './Confirm.svelte'
@@ -21,6 +21,8 @@
   const vote = $derived(room.vote)
   const voteRound = $derived(vote?.voteRound)
   const result = $derived(room.result)
+  const foolsOnly = $derived(room.settings.spies === 0)
+  const suspect = $derived(foolsOnly ? '바보' : '스파이')
   const card = $derived(room.card)
   const canSkip = $derived(['countdown', 'reveal', 'play'].includes(phase))
   const roster = $derived(new Map(room.players.map((p) => [p.id, p])))
@@ -160,9 +162,10 @@
     </main>
   {:else if phase === 'vote' && vote}
     <main class="play-list pt-7">
-      <h1>{vote.voteRound > 1 ? '공동 1위 재투표' : '누가 스파이일까요?'}</h1>
+      <h1>{vote.voteRound > 1 ? '공동 1위 재투표' : '누가 ' + suspect + '일까요?'}</h1>
       <p class="my-3 text-[15px] text-slate-600">
-        스파이를 제외한 모두가 투표해요. 기권도 참여로 집계되며 마감 전까지 선택을 바꿀 수 있어요.
+        {foolsOnly ? '모두가 투표해요.' : '스파이를 제외한 모두가 투표해요.'} 기권도 참여로 집계되며 마감 전까지
+        선택을 바꿀 수 있어요.
       </p>
       <div
         class="flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold"
@@ -223,17 +226,23 @@
     </main>
   {:else if phase === 'guess'}
     <main class="play-list pt-9">
-      <h1>{caught}님은 스파이였습니다.</h1>
-      <p class="mt-3 mb-6 text-lg">하지만 {caught}님이 이 장소를 맞추면 스파이의 승리로 끝납니다.</p>
+      <h1>{caught}님은 {suspect}였습니다.</h1>
+      <p class="mt-3 mb-6 text-lg">하지만 {caught}님이 실제 장소를 맞추면 {suspect} 팀이 승리합니다.</p>
       {#if room.caughtId === me.id}
-        <p class="tip">정답이라고 생각하는 장소를 하나 고르세요. 이전 메모도 함께 표시돼요.</p>
+        <p class="tip">
+          {foolsOnly
+            ? '내 카드의 장소는 취소선으로 제외했어요. 실제 장소를 하나 고르세요.'
+            : '정답이라고 생각하는 장소를 하나 고르세요. 이전 메모도 함께 표시돼요.'}
+        </p>
         <div class="map-grid">
           {#each places as p (p.id)}
+            {@const blocked = p.id === room.shownPlace}
             <button
               class="note"
-              class:strong={notes.marks[p.id] === 'yes'}
-              class:struck={notes.marks[p.id] === 'no'}
-              aria-label={memoLabel(p.id, p.name)}
+              disabled={blocked}
+              class:strong={!blocked && notes.marks[p.id] === 'yes'}
+              class:struck={blocked || notes.marks[p.id] === 'no'}
+              aria-label={blocked ? p.name + ' · 내 카드 장소 제외' : memoLabel(p.id, p.name)}
               onclick={() => {
                 guess = p.id
                 modal = 'guess'
@@ -244,12 +253,12 @@
           {/each}
         </div>
       {:else}
-        <div class="tip">스파이가 장소를 고르고 있어요.</div>
+        <div class="tip">{suspect}가 장소를 고르고 있어요.</div>
       {/if}
     </main>
   {:else if phase === 'result' && result}
-    {@const won = result.spies.includes(me.id) === (result.winner === 'spies')}
-    {#if won}
+    {@const role = resultRole(result, me.id)}
+    {#if role.myTeam === result.winner}
       <div aria-hidden="true" class="confetti">
         {#each Array(88) as _, i (i)}
           <i
@@ -263,8 +272,8 @@
     {/if}
     <main class="page text-center">
       <Trophy class="mx-auto mb-4 text-gold" size={54} />
-      <h1 class="text-gold">{result.winner === 'spies' ? '스파이' : '시민'} 팀 우승!</h1>
-      <p class="mt-5 text-lg">{resultRole(result, me.id).roleMessage}</p>
+      <h1 class="text-gold">{teamNames[result.winner]} 팀 우승!</h1>
+      <p class="mt-5 text-lg">{role.roleMessage}</p>
       <p class="my-4 text-lg">
         {#if room.shownPlace}내 카드에 표시된 장소는 <b>{placeName(room.shownPlace)}</b>입니다.<br />{/if}
         실제 장소는 <b class="text-gold">{placeName(result.place)}</b>입니다.
@@ -273,18 +282,24 @@
         <p class="secondary mb-6">
           {caught}님{result.guess
             ? '의 추측은 ' + placeName(result.guess) + '입니다.'
-            : result.spies.includes(room.caughtId!)
+            : (foolsOnly ? result.fools : result.spies).includes(room.caughtId!)
               ? '이 장소를 고르지 못했어요.'
-              : '은 스파이가 아니었습니다.'}
+              : '은 ' + suspect + '가 아니었습니다.'}
         </p>
       {:else}
         <p class="secondary mb-6">모든 제출표가 기권이라 지목된 사람이 없어요.</p>
       {/if}
       <section class="panel text-left">
-        <h2 class="text-gold">스파이 · {result.spies.length}명</h2>
-        <p class="mt-2 text-lg">{@render names(result.spies)}</p>
-        <hr class="my-5 border-white/10" />
-        <h2 class="text-gold">바보 · {result.fools.length}명 <small class="secondary">시민 팀</small></h2>
+        {#if !foolsOnly}
+          <h2 class="text-gold">스파이 · {result.spies.length}명</h2>
+          <p class="mt-2 text-lg">{@render names(result.spies)}</p>
+          <hr class="my-5 border-white/10" />
+        {/if}
+        <h2 class="text-gold">
+          {foolsOnly ? '바보 팀' : '바보'} · {result.fools.length}명 {#if !foolsOnly}<small class="secondary">
+              시민 팀
+            </small>{/if}
+        </h2>
         <p class="mt-2 text-lg">{@render names(result.fools)}</p>
       </section>
       <button class="primary mt-6 w-full" disabled={ui.busy} onclick={() => send({ type: 'return_lobby' })}>

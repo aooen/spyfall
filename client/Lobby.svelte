@@ -13,7 +13,7 @@
   import Drama from '@lucide/svelte/icons/drama'
   import HatGlasses from '@lucide/svelte/icons/hat-glasses'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
-  import { expansionIds, places, type Player, type Settings } from '../shared'
+  import { expansionIds, places, maxSpecialRoles, type Player, type Settings } from '../shared'
   import { clock, send, ui, type Joined } from './session.svelte'
   import Modal from './Modal.svelte'
   import Confirm from './Confirm.svelte'
@@ -22,8 +22,15 @@
   const host = $derived(me.id === room.hostId)
   const n = $derived(room.players.length)
   const s = $derived(room.settings)
-  const maxSpies = $derived(Math.max(1, Math.floor((n - 1) / 2)))
-  const maxFools = (spies: number) => Math.max(0, Math.min(spies - 1, Math.floor(n / 2) - spies))
+  const maxCombined = $derived(maxSpecialRoles(n))
+  const spyTip = '스파이는 장소를 모르며, 최대한 들키지 않고 장소를 알아내야 합니다.'
+  const roleTip = $derived(
+    s.spies === 0
+      ? '바보는 장소를 잘못 알고 있습니다. 투표로 지목되지 않거나 원래 장소를 알아내야 승리합니다.'
+      : s.fools
+        ? spyTip + ' 바보는 장소를 잘못 알고 있습니다.'
+        : spyTip,
+  )
   let modal = $state<'maps' | 'time' | 'leave' | 'start' | 'kick' | null>(null)
   let kick = $state<Player>()
   let excluded = $state<string[]>([])
@@ -42,7 +49,10 @@
   }
   function adjust(key: 'spies' | 'fools', delta: number) {
     const spies = key === 'spies' ? s.spies + delta : s.spies
-    const fools = key === 'fools' ? s.fools + delta : Math.min(s.fools, maxFools(spies))
+    const fools =
+      key === 'fools'
+        ? s.fools + delta
+        : Math.max(spies === 0 ? 1 : 0, Math.min(s.fools, maxCombined - spies))
     void configure({ spies, fools })
   }
   function setTime(time: number) {
@@ -121,10 +131,20 @@
       </b>
     </button>
     <div class="setting">
-      <span><HatGlasses />스파이</span>{@render stepper('spies', '스파이', 1, maxSpies)}
+      <span><HatGlasses />스파이</span>{@render stepper(
+        'spies',
+        '스파이',
+        0,
+        n < 3 ? 1 : maxCombined - s.fools,
+      )}
     </div>
     <div class="setting">
-      <span><Drama />바보</span>{@render stepper('fools', '바보', 0, maxFools(s.spies))}
+      <span><Drama />바보</span>{@render stepper(
+        'fools',
+        '바보',
+        s.spies === 0 ? 1 : 0,
+        maxCombined - s.spies,
+      )}
     </div>
     {#if host}
       <button
@@ -152,9 +172,10 @@
         <ChevronRight size={18} />
       </b>
     </button>
-    {#if host}
-      <p class="secondary mt-2 text-[13px] leading-5">
-        스파이는 참여자의 절반 미만, 바보는 스파이보다 적게 설정해 주세요. 둘을 합쳐 전체의 절반까지 가능해요.
+    <p class="secondary mt-2 text-[13px] leading-5" aria-live="polite">{roleTip}</p>
+    {#if n >= 3 && (s.spies + s.fools) * 2 > n}
+      <p role="status" class="mt-2 text-[13px] font-semibold leading-5 text-gold">
+        스파이와 바보가 참여자의 절반을 넘어 게임 밸런스가 맞지 않을 수 있습니다.
       </p>
     {/if}
   </section>

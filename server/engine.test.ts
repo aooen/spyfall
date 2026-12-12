@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { expansionIds, places, type Settings } from '../shared'
+import { expansionIds, places, resultRole, type Settings } from '../shared'
 import { act, advance, createRoom, removePlayer, viewRoom, type Room } from './engine'
 
 const location = 'airplane'
@@ -56,11 +56,11 @@ test('방장만 설정과 진행을 관리하고 일반 퇴장으로 방장 권�
 test('인원별 역할 비율, 정수 제한, 지도 선택 규칙을 서버에서 검사해요', () => {
   const room = lobby(12)
   for (const invalid of [
-    { spies: 6 },
+    { spies: 12 },
     { spies: 0 },
     { spies: 1.5 },
-    { spies: 3, fools: 3 },
-    { spies: 4, fools: 3 },
+    { spies: -1, fools: 2 },
+    { spies: 4, fools: 8 },
     { fools: -1 },
     { seconds: 0 },
     { seconds: 86401 },
@@ -72,14 +72,92 @@ test('인원별 역할 비율, 정수 제한, 지도 선택 규칙을 서버에�
     { excluded: [location], pinned: location },
   ])
     expect(() => configure(room, invalid)).toThrow()
-  configure(room, { spies: 4, fools: 2, seconds: 86400 })
+  configure(room, { spies: 3, fools: 3 })
+  configure(room, { spies: 1, fools: 5 })
+  configure(room, { spies: 0, fools: 6 })
+  configure(room, { spies: 8, fools: 3, seconds: 86400 })
   removePlayer(room, 'p11')
-  expect(room.settings).toMatchObject({ spies: 4, fools: 1 })
+  expect(room.settings).toMatchObject({ spies: 8, fools: 2 })
   for (let i = 10; i >= 8; i--) removePlayer(room, 'p' + i)
-  expect(room.settings).toMatchObject({ spies: 3, fools: 0 })
-  const odd = lobby()
-  configure(odd, { spies: 6, fools: 0, seconds: 1 })
-  expect(() => configure(odd, { fools: 1 })).toThrow()
+  expect(room.settings).toMatchObject({ spies: 7, fools: 0 })
+})
+
+test('13명 중 시민 한 명을 남기는 모든 스파이와 바보 조합으로 시작할 수 있어요', () => {
+  for (let spies = 0; spies <= 12; spies++) {
+    const room = lobby(13)
+    const fools = 12 - spies
+    configure(room, { spies, fools })
+    expect(() => configure(room, { fools: fools + 1 })).toThrow()
+    act(room, room.hostId, { type: 'start' }, 0)
+    expect(room.round!.spies).toHaveLength(spies)
+    expect(room.round!.fools).toHaveLength(fools)
+    const citizens = room.players.filter(
+      (p) => !room.round!.spies.includes(p.id) && !room.round!.fools.includes(p.id),
+    )
+    expect(citizens).toHaveLength(1)
+    expect(room.round!.cards[citizens[0].id].place).toBe(room.round!.place)
+  }
+})
+
+test('바보는 52곳 각각을 단독 선택해도 항상 다른 장소를 받고 정체는 공개되지 않아요', () => {
+  for (const place of places) {
+    const room = lobby(3)
+    configure(room, {
+      spies: 0,
+      fools: 1,
+      excluded: places.filter((p) => p.id !== place.id).map((p) => p.id),
+    })
+    act(room, room.hostId, { type: 'start' }, 0)
+    advance(room, 8000)
+    const { fools, place: answer } = room.round!
+    expect(answer).toBe(place.id)
+    const view = viewRoom(room, fools[0])
+    expect(view.card).toEqual({ spy: false, place: expect.any(String) })
+    expect(view.card!.place).not.toBe(answer)
+    expect(places.find((p) => p.id === view.card!.place)?.name).not.toBe(place.name)
+    expect(view.shownPlace).toBeUndefined()
+  }
+})
+
+test('바보 팀은 지목을 피하거나 정답을 맞히면 이기고, 오답이면 시민이 이겨요', () => {
+  for (const scenario of ['citizen', 'abstain', 'right', 'wrong']) {
+    const room = lobby(6)
+    configure(room, { spies: 0, fools: 2, pinned: location })
+    act(room, room.hostId, { type: 'start' }, 0)
+    act(room, room.hostId, { type: 'skip' }, 1000)
+    const { fools, cards } = room.round!
+    const [caught, other] = fools
+    const citizen = room.players.find((p) => !fools.includes(p.id))!.id
+    expect(viewRoom(room, caught).vote).toMatchObject({ canVote: true, eligible: 6 })
+    vote(room, other, scenario === 'citizen' ? citizen : scenario === 'abstain' ? null : caught)
+    next(room)
+    if (scenario === 'right' || scenario === 'wrong') {
+      const shown = cards[caught].place!
+      expect(viewRoom(room, caught)).toMatchObject({ phase: 'guess', caughtId: caught, shownPlace: shown })
+      expect(viewRoom(room, other).shownPlace).toBeUndefined()
+      expect(() => act(room, other, { type: 'guess', place: location }, 4000)).toThrow()
+      expect(() => act(room, caught, { type: 'guess', place: shown }, 4000)).toThrow()
+      const wrong = places.find((p) => p.id !== location && p.id !== shown)!.id
+      act(room, caught, { type: 'guess', place: scenario === 'right' ? location : wrong }, 4000)
+    }
+    const result = viewRoom(room, other).result!
+    expect(result.winner).toBe(scenario === 'wrong' ? 'citizens' : 'fools')
+    expect(resultRole(result, other).myTeam).toBe('fools')
+    expect(resultRole(result, citizen).myTeam).toBe('citizens')
+  }
+})
+
+test('바보가 더 많아도 스파이가 있으면 바보는 시민 팀이에요', () => {
+  const room = lobby(6)
+  configure(room, { spies: 1, fools: 2 })
+  act(room, room.hostId, { type: 'start' }, 0)
+  act(room, room.hostId, { type: 'skip' }, 1000)
+  const [a, b] = room.round!.fools
+  vote(room, a, b)
+  next(room)
+  const result = viewRoom(room, a).result!
+  expect(result.winner).toBe('spies')
+  expect(resultRole(result, b).myTeam).toBe('citizens')
 })
 
 test('13명에게 역할을 배분하고 스파이와 바보에게 정답을 보내지 않아요', () => {

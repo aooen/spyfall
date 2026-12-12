@@ -423,12 +423,36 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   await state(host, command({ type: 'abort' }, web.room))
   expect((await call('get_state', bots[spy])).lastResult.myRole).toBe('spy')
   expect((await call('get_state', bots[fool])).lastResult).toEqual({ ...result, roundId: started.roundId })
-  expect(await call('get_state', await joinBot('신규'))).not.toHaveProperty('lastResult')
+  const lateBot = await joinBot('신규')
+  expect(await call('get_state', lateBot)).not.toHaveProperty('lastResult')
   const returned = await state(host)
   expect(returned).not.toHaveProperty('lastResult')
   expect(returned.room).not.toHaveProperty('lastResult')
-  await state(host, command({ type: 'start' }, returned.room))
+  const foolsOnly = { ...returned.room!.settings, spies: 0, fools: 2, excluded: [], pinned: 'bank' }
+  const secondLobby = await state(host, command({ type: 'settings', settings: foolsOnly }, returned.room))
+  const second = await state(host, command({ type: 'start' }, secondLobby.room))
   expect(await call('get_state', bots[fool])).not.toHaveProperty('lastResult')
+  now += 8100
+  const allBots = [...bots, lateBot]
+  const cards = await Promise.all(allBots.map((b) => call('get_state', b)))
+  const caught = cards.findIndex((s) => s.card.place !== 'bank')
+  const observer = cards.findIndex((s) => s.card.place === 'bank')
+  const roundId = second.room!.roundId
+  const poll = await state(host, command({ type: 'skip' }, (await state(host)).room))
+  await call('vote', {
+    ...allBots[observer],
+    target: cards[caught].me.id,
+    roundId,
+    voteRound: 1,
+    ballotVersion: 0,
+  })
+  await state(host, command({ type: 'next', voteRound: 1, confirmed: true }, poll.room))
+  const guessing = await call('get_state', allBots[caught])
+  expect(guessing).toMatchObject({ phase: 'guess', shownPlace: cards[caught].card.place })
+  expect(await call('get_state', allBots[observer])).not.toHaveProperty('shownPlace')
+  const won = await call('guess_location', { ...allBots[caught], roundId, place: 'bank', confirmed: true })
+  expect(won).toMatchObject({ winner: 'fools', myTeam: 'fools', myRole: 'fool' })
+  expect(won.roleMessage).toContain('바보 팀')
 })
 
 test('MCP shares web rules and keeps separate persistent seats and cards', async () => {

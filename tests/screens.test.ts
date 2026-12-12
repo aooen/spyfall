@@ -100,6 +100,59 @@ test('바보의 결과에 실제 장소와 개인 카드가 나오고 방장만 
   expect(screen({ phase: 'result', result, hostId: 'p1' })).toContain('대기실로 돌아가기')
 })
 
+test('대기실의 설명은 스파이만, 혼합, 바보만 세 가지로 나뉘어요', () => {
+  const me = { id: 'p1', name: '방장' }
+  const room = { ...viewRoom(createRoom('id', '모임', me), me.id), canLeave: true, revision: 1 }
+  function lobby(spies: number, fools: number) {
+    room.settings = { ...room.settings, spies, fools }
+    return render(Lobby, { props: { me, room } }).body
+  }
+  const spy = '스파이는 장소를 모르며, 최대한 들키지 않고 장소를 알아내야 합니다.'
+  expect(lobby(1, 0)).toContain(spy)
+  expect(lobby(1, 0)).not.toContain('바보는 장소')
+  expect(lobby(1, 2)).toContain(spy + ' 바보는 장소를 잘못 알고 있습니다.')
+  expect(lobby(0, 1)).toContain(
+    '바보는 장소를 잘못 알고 있습니다. 투표로 지목되지 않거나 원래 장소를 알아내야 승리합니다.',
+  )
+})
+
+test('스파이와 바보가 절반을 넘을 때만 모두에게 노란 경고를 보여줘요', () => {
+  const host = { id: 'p0', name: '방장' }
+  const lobby = createRoom('id', '모임', host)
+  for (let i = 1; i < 6; i++) lobby.players.push({ id: 'p' + i, name: '참여자' + i })
+  for (const me of [host, lobby.players[1]]) {
+    for (const [spies, fools] of [
+      [1, 0],
+      [2, 1],
+      [2, 2],
+      [5, 0],
+      [0, 5],
+    ]) {
+      lobby.settings = { ...lobby.settings, spies, fools }
+      const room = { ...viewRoom(lobby, me.id), canLeave: true, revision: 1 }
+      const html = render(Lobby, { props: { me, room } }).body
+      expect(/<p[^>]*text-gold[^>]*>[^<]*게임 밸런스/.test(html)).toBe(spies + fools > 3)
+    }
+  }
+})
+
+test('지목된 바보의 기존 장소는 취소선으로 제외하고 우승 효과는 이긴 팀에만 보여요', () => {
+  const settings = { ...createRoom('id', '모임', { id: 'p0', name: '방장' }).settings, spies: 0, fools: 1 }
+  const html = screen({ settings, phase: 'guess', caughtId: 'p1', shownPlace: 'bank' })
+  expect(html).toContain('바보였습니다')
+  expect(html).not.toContain('스파이')
+  const button = html.match(/<button[^>]*aria-label="은행 · 내 카드 장소 제외"[^>]*>/)?.[0] ?? ''
+  expect(button).toContain('disabled')
+  expect(button).toContain('struck')
+  const result = { spies: [], fools: ['p1'], winner: 'fools' as const, place: 'airplane' }
+  const won = screen({ settings, phase: 'result', result, caughtId: 'p1' })
+  expect(won).toContain('바보 팀 우승!')
+  expect(won).toContain('confetti')
+  expect(screen({ settings, phase: 'result', result: { ...result, winner: 'citizens' } })).not.toContain(
+    'confetti',
+  )
+})
+
 test('장소는 한 그리드에서 제목을 눌러 메모해요', () => {
   const html = screen({ phase: 'play', card: { spy: true } })
   expect(html.match(/class="note"/g)).toHaveLength(52)

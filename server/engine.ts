@@ -1,5 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import { expansionIds, places, type GameAction, type Player, type RoomView, type Settings } from '../shared'
+import {
+  expansionIds,
+  places,
+  maxSpecialRoles,
+  type GameAction,
+  type Player,
+  type RoomView,
+  type Settings,
+  type Team,
+} from '../shared'
 
 const byId = new Map(places.map((place) => [place.id, place]))
 
@@ -46,14 +55,10 @@ function ensure(condition: unknown, message = '지금은 할 수 없는 동작�
 }
 
 function normalizeCounts(room: Room) {
-  const n = room.players.length
+  const maxCombined = maxSpecialRoles(room.players.length)
   const settings = room.settings
-  settings.spies = Math.min(settings.spies, Math.max(1, Math.floor((n - 1) / 2)))
-  settings.fools = Math.min(
-    settings.fools,
-    settings.spies - 1,
-    Math.max(0, Math.floor(n / 2) - settings.spies),
-  )
+  settings.spies = Math.min(settings.spies, maxCombined)
+  settings.fools = Math.min(settings.fools, maxCombined - settings.spies)
 }
 
 function validateSettings(input: Settings, n: number): Settings {
@@ -65,13 +70,11 @@ function validateSettings(input: Settings, n: number): Settings {
   )
   // A room with one or two members may configure the other options before anyone else joins.
   ensure(
-    Number.isInteger(spies) && spies >= 1 && 2 * spies < Math.max(n, 3),
-    '스파이는 1명 이상, 참여자의 절반 미만이어야 해요.',
+    Number.isInteger(spies) && spies >= 0 && Number.isInteger(fools) && fools >= 0,
+    '스파이와 바보 인원은 0 이상의 정수로 설정해 주세요.',
   )
-  ensure(
-    Number.isInteger(fools) && fools >= 0 && fools < spies && 2 * (fools + spies) <= Math.max(n, 3),
-    '바보는 스파이보다 적고, 둘을 합쳐 참여자의 절반 이하여야 해요.',
-  )
+  ensure(spies + fools <= maxSpecialRoles(n), '시민이 최소 한 명은 남아야 해요.')
+  ensure(spies + fools > 0, '스파이나 바보가 최소 한 명은 있어야 해요.')
   ensure(typeof jobs === 'boolean', '직업 사용 여부를 확인해 주세요.')
   ensure(Array.isArray(excluded) && excluded.every((id) => byId.has(id)), '제외할 장소를 확인해 주세요.')
   const unique = [...new Set(excluded)]
@@ -200,7 +203,9 @@ export function advance(room: Room, now: number): boolean {
   return previous !== room.phase
 }
 
-function finish(room: Room, winner: 'spies' | 'citizens', guess?: string) {
+const opposingTeam = (round: Round) => (round.spies.length ? 'spies' : 'fools')
+
+function finish(room: Room, winner: Team, guess?: string) {
   const round = room.round!
   const { place, spies, fools } = round
   round.result = { place, spies, fools, winner, ...(guess ? { guess } : {}) }
@@ -241,7 +246,8 @@ function resolveVote(room: Room, confirmed?: boolean) {
     '아직 투표하지 않은 사람이 있어요. 마감을 확인해 주세요.',
   )
   const scores = tally(round)
-  if (scores[0].count === 0) return finish(room, 'spies')
+  const team = opposingTeam(round)
+  if (scores[0].count === 0) return finish(room, team)
   const leaders = scores.filter((row) => row.count === scores[0].count)
   if (leaders.length > 1) {
     round.candidates = leaders.map((row) => row.id)
@@ -252,7 +258,7 @@ function resolveVote(room: Room, confirmed?: boolean) {
   }
   const id = leaders[0].id
   round.caughtId = id
-  if (!round.cards[id].spy) finish(room, 'spies')
+  if (!round[team].includes(id)) finish(room, team)
   else if (!room.players.some((player) => player.id === id)) finish(room, 'citizens')
   else room.phase = 'guess'
 }
@@ -319,10 +325,11 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
     case 'guess':
       ensure(
         room.phase === 'guess' && round && round.caughtId === actorId,
-        '지목된 스파이만 장소를 고를 수 있어요.',
+        '지목된 사람만 장소를 고를 수 있어요.',
       )
       ensure(byId.has(action.place), '목록에서 장소를 골라 주세요.')
-      finish(room, action.place === round.place ? 'spies' : 'citizens', action.place)
+      ensure(action.place !== round.cards[actorId].place, '내 카드에 표시된 장소는 정답이 아니에요.')
+      finish(room, action.place === round.place ? opposingTeam(round) : 'citizens', action.place)
       break
     default:
       throw new Error('알 수 없는 요청이에요.')
@@ -360,6 +367,9 @@ export function viewRoom(room: Room, actorId: string): RoomView {
     }
   }
   if (round.caughtId) view.caughtId = round.caughtId
+  if (phase === 'guess' && round.caughtId === actorId && round.fools.includes(actorId)) {
+    view.shownPlace = round.cards[actorId].place
+  }
   if (round.result) {
     view.result = round.result
     if (round.fools.includes(actorId)) view.shownPlace = round.cards[actorId].place

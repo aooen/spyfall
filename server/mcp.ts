@@ -144,7 +144,7 @@ function toolsFor(open: (secret: string) => Seat) {
   )
   tool(
     'guess_location',
-    '지목된 스파이만 장소 ID 하나를 최종 제출. 번복 불가',
+    '지목된 스파이 또는 스파이가 없는 판에서 지목된 바보만 장소 ID 하나를 최종 제출. get_state의 shownPlace는 선택 불가. 번복 불가',
     {
       roundId,
       place: z.string(),
