@@ -7,7 +7,7 @@ import { act, advance, createRoom, removePlayer, viewRoom, type Room } from './e
 
 type Member = Player & { roomId: string | null }
 type Row = { body: string; seen: number; revision: number }
-type Options = { dbPath: string; now?: () => number }
+type Options = { dbPath: string; now?: () => number; basePath?: string }
 const stale = '방 상태가 바뀌었어요. 다시 확인해 주세요.'
 
 function requireThat(value: unknown, message = stale): asserts value {
@@ -25,7 +25,11 @@ function label(input: unknown, max: number) {
   return name
 }
 
-export function createApp({ dbPath, now = Date.now }: Options) {
+export function createApp({ dbPath, now = Date.now, basePath = '' }: Options) {
+  const prefix = basePath.replace(/\/+$/, '')
+  if (!/^(?:\/[a-zA-Z0-9_~-][a-zA-Z0-9._~-]*)*$/.test(prefix)) {
+    throw new Error('BASE_PATH는 /spyfall 또는 /games/spyfall 같은 경로로 지정해 주세요.')
+  }
   const db = new Database(dbPath, { create: true, strict: true })
   db.exec(
     [
@@ -228,14 +232,18 @@ export function createApp({ dbPath, now = Date.now }: Options) {
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
     )
   })
-  app.use('/api/*', async (c, next) => {
+  if (prefix) {
+    // Relative browser URLs need the final slash, including on a direct visit.
+    app.get(prefix, (c) => c.redirect(prefix + '/' + new URL(c.req.url).search, 308))
+  }
+  app.use(prefix + '/api/*', async (c, next) => {
     const token = c.req.header('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
     if (!token) return c.json({ error: '참여 정보를 확인해 주세요.' }, 401)
     c.set('secret', createHash('sha256').update(token).digest('hex'))
     await next()
   })
-  app.get('/health', (c) => c.text('ok'))
-  app.get('/api/state', async (c) => {
+  app.get(prefix + '/health', (c) => c.text('ok'))
+  app.get(prefix + '/api/state', async (c) => {
     const secret = c.get('secret')
     let time = now()
     const received = time
@@ -255,7 +263,7 @@ export function createApp({ dbPath, now = Date.now }: Options) {
     return c.json(snapshot(me, time))
   })
 
-  app.post('/api/action', bodyLimit({ maxSize: 16384 }), async (c) => {
+  app.post(prefix + '/api/action', bodyLimit({ maxSize: 16384 }), async (c) => {
     const secret = c.get('secret')
     const command = await c.req.json<Command>().catch(() => null)
     if (!command || typeof command.key !== 'string' || !/^[a-f0-9]{32}$/.test(command.key))
@@ -278,5 +286,6 @@ export function createApp({ dbPath, now = Date.now }: Options) {
       db.close()
     },
     app,
+    prefix,
   }
 }

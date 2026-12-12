@@ -64,7 +64,7 @@ async function connect(body?: string, wait = false) {
   const timeout = setTimeout(() => controller.abort(), wait ? 11500 : 5000)
   try {
     const res = await fetch(
-      body ? '/api/action' : '/api/state' + (wait ? '?since=' + ui.state!.version : ''),
+      body ? './api/action' : './api/state' + (wait ? '?since=' + ui.state!.version : ''),
       {
         method: body ? 'POST' : 'GET',
         body,

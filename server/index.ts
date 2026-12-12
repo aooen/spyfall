@@ -4,7 +4,7 @@ import { createApp } from './app'
 
 const dbPath = process.env.DB_PATH || 'data/spyfall.sqlite'
 if (!existsSync(dirname(dbPath))) mkdirSync(dirname(dbPath), { recursive: true })
-const { app } = createApp({ dbPath })
+const { app, prefix } = createApp({ dbPath, basePath: process.env.BASE_PATH })
 for (const name of [
   'index.html',
   'main.js',
@@ -22,7 +22,7 @@ for (const name of [
     ETag: etag,
     'Cache-Control': name.endsWith('.woff2') ? 'public, max-age=604800' : 'public, no-cache',
   }
-  app.get('/' + (name === 'index.html' ? '' : name), (c) =>
+  app.get(prefix + '/' + (name === 'index.html' ? '' : name), (c) =>
     c.req.header('If-None-Match') === etag
       ? new Response(null, { status: 304, headers })
       : new Response(file, { headers }),
@@ -34,4 +34,4 @@ const server = Bun.serve({
   idleTimeout: 30,
   fetch: app.fetch,
 })
-console.log('Spyfall · ' + server.url)
+console.log('Spyfall · ' + new URL(prefix + '/', server.url))

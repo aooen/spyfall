@@ -77,6 +77,35 @@ async function lobby(count: number) {
   return { host, users, view }
 }
 
+test('subpath keeps the query on redirects and scopes health, API and authentication', async () => {
+  for (const basePath of ['/spyfall', '/games/spyfall/']) {
+    const scoped = createApp({ dbPath: ':memory:', basePath })
+    try {
+      const prefix = basePath.replace(/\/$/, '')
+      const redirect = await scoped.app.request(prefix + '?room=one')
+      expect(redirect.status).toBe(308)
+      expect(redirect.headers.get('location')).toBe(prefix + '/?room=one')
+      expect((await scoped.app.request(prefix + '/health')).status).toBe(200)
+      expect((await scoped.app.request('/api/state')).status).toBe(404)
+      expect((await scoped.app.request(prefix + '/api/state')).status).toBe(401)
+      const headers = {
+        Authorization: 'Bearer ' + randomBytes(32).toString('hex'),
+        'Content-Type': 'application/json',
+      }
+      const post = await scoped.app.request(prefix + '/api/action', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(command({ type: 'name', name: '별이' })),
+      })
+      expect(post.status).toBe(200)
+      const state = await scoped.app.request(prefix + '/api/state', { headers })
+      expect(((await state.json()) as State).me?.name).toBe('별이')
+    } finally {
+      scoped.close()
+    }
+  }
+})
+
 test('room list, access checks, kick and restoration of an idle lobby', async () => {
   const { host, users, view } = await lobby(14)
   const guest = users[1].token

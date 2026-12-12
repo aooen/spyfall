@@ -3,7 +3,7 @@
 
 @font-face {
   font-family: Pretendard;
-  src: url(/pretendard.woff2) format('woff2');
+  src: url(./pretendard.woff2) format('woff2');
   font-weight: 45 920;
   font-display: swap;
 }
@@ -162,7 +162,7 @@
   .skyline {
     top: auto;
     height: min(54vh, 42vw);
-    background: url('/skyline.svg') bottom center / 100% 100% no-repeat;
+    background: url('./skyline.svg') bottom center / 100% 100% no-repeat;
   }
   .night::after {
     background:

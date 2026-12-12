@@ -35,14 +35,14 @@
   {#if !active}
     <header class="nav flex items-center justify-between">
       <div class="brand flex items-center gap-2">
-        <img src="/mark.svg" width="35" height="31" alt="" />SPYFALL
+        <img src="./mark.svg" width="35" height="31" alt="" />SPYFALL
       </div>
       <button class="pill" onclick={() => (help = true)}><BookOpen size={16} /> 게임 방법</button>
     </header>
   {/if}
   {#if welcome}
     <main class="welcome-screen flex flex-col items-center text-center">
-      <img class="agent" alt="" src="/agent.svg" width="480" height="278" fetchpriority="high" />
+      <img class="agent" alt="" src="./agent.svg" width="480" height="278" fetchpriority="high" />
       <h1 class="wordmark"><span>스파이폴</span></h1>
       <p class="tagline">대화 속에 숨은 스파이를 찾아보세요</p>
       <form class="entry w-full text-left" onsubmit={enter}>

@@ -18,5 +18,5 @@ COPY --from=build /app/dist ./dist
 USER bun
 VOLUME /data
 EXPOSE 3000
-HEALTHCHECK --interval=20s --timeout=3s --start-period=5s --retries=3 CMD ["bun", "-e", "if(!(await fetch('http://127.0.0.1:'+process.env.PORT+'/health')).ok)process.exit(1)"]
+HEALTHCHECK --interval=20s --timeout=3s --start-period=5s --retries=3 CMD ["bun", "-e", "const base=(process.env.BASE_PATH||'').replace(/\\/+$/, ''); if(!(await fetch('http://127.0.0.1:'+process.env.PORT+base+'/health')).ok)process.exit(1)"]
 CMD ["bun", "app.js"]
