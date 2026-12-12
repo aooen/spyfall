@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import { places, type GameAction, type Player, type RoomView, type Settings } from '../shared'
+import { expansionIds, places, type GameAction, type Player, type RoomView, type Settings } from '../shared'
 
 const byId = new Map(places.map((place) => [place.id, place]))
 
@@ -10,11 +10,12 @@ type Round = {
   fools: string[]
   cards: Record<string, NonNullable<RoomView['card']>>
   candidates: string[]
-  votes: Record<string, string>
+  votes: Record<string, string | null>
   ballotVersions: Record<string, number>
   voteRound: number
   caughtId?: string
   result?: RoomView['result']
+  returned?: string[]
 }
 
 // Only plain values are persisted. Keep private round data separate from the public view.
@@ -36,7 +37,7 @@ export function createRoom(id: string, name: string, host: Player): Room {
     roundId: null,
     round: null,
     deadline: null,
-    settings: { seconds: 480, spies: 1, fools: 0, jobs: true, pinned: null, excluded: [] },
+    settings: { seconds: 480, spies: 1, fools: 0, jobs: false, pinned: null, excluded: [...expansionIds] },
   }
 }
 
@@ -149,7 +150,7 @@ function toLobby(room: Room) {
     const aiIds = round.roster.filter((p) => p.ai).map((p) => p.id)
     if (aiIds.length && room.roundId) room.lastResult = { roundId: room.roundId, result: round.result, aiIds }
     settings.excluded.push(round.place)
-    if (settings.excluded.length === places.length) settings.excluded = [round.place]
+    if (places.length - settings.excluded.length <= 10) settings.excluded = []
   }
   settings.pinned = null
   normalizeCounts(room)
@@ -157,6 +158,14 @@ function toLobby(room: Room) {
   room.round = null
   room.roundId = null
   room.deadline = null
+}
+
+// A guest may dismiss the results without ending the review for anyone else.
+export function roomForPlayer(room: Room, id: string): Room {
+  if (room.phase !== 'result' || !room.round?.returned?.includes(id)) return room
+  const preview = { ...room, settings: { ...room.settings, excluded: [...room.settings.excluded] } }
+  toLobby(preview)
+  return preview
 }
 
 function beginVote(room: Room) {
@@ -181,8 +190,9 @@ export function advance(room: Room, now: number): boolean {
         beginVote(room)
         break
       case 'result':
-        toLobby(room)
-        break
+        // Persisted rounds from older versions can still have a result deadline.
+        room.deadline = null
+        return true
       default:
         throw new Error('제한 시간이 없는 단계예요.')
     }
@@ -190,36 +200,50 @@ export function advance(room: Room, now: number): boolean {
   return previous !== room.phase
 }
 
-function finish(room: Room, now: number, winner: 'spies' | 'citizens', guess?: string) {
+function finish(room: Room, winner: 'spies' | 'citizens', guess?: string) {
   const round = room.round!
   const { place, spies, fools } = round
   round.result = { place, spies, fools, winner, ...(guess ? { guess } : {}) }
   room.phase = 'result'
-  room.deadline = now + 15000
+  room.deadline = null
 }
 
-export function removePlayer(room: Room, id: string, now = Date.now()) {
+export function removePlayer(room: Room, id: string, _now = Date.now()) {
   room.players = room.players.filter((p) => p.id !== id)
   if (room.hostId === id && room.players.length) {
     room.hostId = (room.players.find((player) => !player.ai) ?? room.players[0]).id
   }
   if (room.phase === 'lobby') normalizeCounts(room)
   // Explicit departures never rewrite the roster or change a role that was already dealt.
-  if (room.phase === 'guess' && room.round!.caughtId === id) finish(room, now, 'citizens')
+  if (room.phase === 'guess' && room.round!.caughtId === id) finish(room, 'citizens')
+}
+
+function participation(room: Room, round: Round) {
+  const voters = Object.keys(round.votes)
+  const eligible = new Set(voters)
+  for (const { id } of room.players) if (!round.cards[id].spy) eligible.add(id)
+  return { submitted: voters.length, eligible: eligible.size }
 }
 
 function tally(round: Round) {
   const counts = new Map(round.candidates.map((id) => [id, 0]))
   for (const target of Object.values(round.votes)) {
+    if (target === null) continue
     counts.set(target, counts.get(target)! + 1)
   }
   return [...counts].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count)
 }
 
-function resolveVote(room: Room, now: number) {
+function resolveVote(room: Room, confirmed?: boolean) {
   const round = room.round!
+  const { submitted, eligible } = participation(room, round)
+  ensure(submitted > 0, '최소 한 명이 투표하거나 기권한 뒤에 진행해 주세요.')
+  ensure(
+    submitted === eligible || confirmed === true,
+    '아직 투표하지 않은 사람이 있어요. 마감을 확인해 주세요.',
+  )
   const scores = tally(round)
-  ensure(scores[0].count > 0, '최소 한 명이 투표한 뒤에 진행해 주세요.')
+  if (scores[0].count === 0) return finish(room, 'spies')
   const leaders = scores.filter((row) => row.count === scores[0].count)
   if (leaders.length > 1) {
     round.candidates = leaders.map((row) => row.id)
@@ -230,8 +254,8 @@ function resolveVote(room: Room, now: number) {
   }
   const id = leaders[0].id
   round.caughtId = id
-  if (!round.cards[id].spy) finish(room, now, 'spies')
-  else if (!room.players.some((player) => player.id === id)) finish(room, now, 'citizens')
+  if (!round.cards[id].spy) finish(room, 'spies')
+  else if (!room.players.some((player) => player.id === id)) finish(room, 'citizens')
   else room.phase = 'guess'
 }
 
@@ -240,7 +264,7 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
     room.players.some((p) => p.id === actorId),
     '참여 중인 방이 아니에요.',
   )
-  if (action.type !== 'vote' && action.type !== 'guess') {
+  if (action.type !== 'vote' && action.type !== 'guess' && action.type !== 'return_lobby') {
     ensure(actorId === room.hostId, '방장만 할 수 있어요.')
   }
   const round = room.round
@@ -257,6 +281,22 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
       ensure(room.phase !== 'lobby')
       toLobby(room)
       break
+    case 'return_lobby':
+      ensure(room.phase === 'result' && round?.result)
+      if (actorId === room.hostId) toLobby(room)
+      else if (!round.returned?.includes(actorId)) (round.returned ??= []).push(actorId)
+      break
+    case 'extend':
+      ensure(
+        room.phase === 'play' && room.deadline !== null && room.deadline > now,
+        '추리 시간에만 연장할 수 있어요.',
+      )
+      ensure(
+        Number.isInteger(action.seconds) && action.seconds > 0 && action.seconds <= 86400,
+        '추가 시간을 확인해 주세요.',
+      )
+      room.deadline += action.seconds * 1000
+      break
     case 'skip':
       ensure(['countdown', 'reveal', 'play'].includes(room.phase))
       beginVote(room)
@@ -267,7 +307,7 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
         '투표가 변경됐어요. 다시 확인해 주세요.',
       )
       ensure(!round.cards[actorId].spy, '스파이는 투표할 수 없어요.')
-      ensure(round.candidates.includes(action.target), '투표 대상을 확인해 주세요.')
+      ensure(action.target === null || round.candidates.includes(action.target), '투표 대상을 확인해 주세요.')
       round.votes[actorId] = action.target
       round.ballotVersions[actorId] = (round.ballotVersions[actorId] ?? 0) + 1
       break
@@ -276,7 +316,7 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
         room.phase === 'vote' && round && action.voteRound === round.voteRound,
         '투표가 변경됐어요. 다시 확인해 주세요.',
       )
-      resolveVote(room, now)
+      resolveVote(room, action.confirmed)
       break
     case 'guess':
       ensure(
@@ -284,7 +324,7 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
         '지목된 스파이만 장소를 고를 수 있어요.',
       )
       ensure(byId.has(action.place), '목록에서 장소를 골라 주세요.')
-      finish(room, now, action.place === round.place ? 'spies' : 'citizens', action.place)
+      finish(room, action.place === round.place ? 'spies' : 'citizens', action.place)
       break
     default:
       throw new Error('알 수 없는 요청이에요.')
@@ -312,14 +352,19 @@ export function viewRoom(room: Room, actorId: string): RoomView {
   if (phase === 'reveal' || phase === 'play') view.card = round.cards[actorId]
   if (phase === 'vote') {
     view.vote = {
+      ...participation(room, round),
+      abstained: round.votes[actorId] === null,
       voteRound: round.voteRound,
-      tally: tally(round),
+      candidates: [...round.candidates],
       canVote: !round.cards[actorId].spy,
       ballotVersion: round.ballotVersions[actorId] ?? 0,
       mine: round.votes[actorId] ?? null,
     }
   }
   if (round.caughtId) view.caughtId = round.caughtId
-  if (round.result) view.result = round.result
+  if (round.result) {
+    view.result = round.result
+    if (round.fools.includes(actorId)) view.shownPlace = round.cards[actorId].place
+  }
   return view
 }

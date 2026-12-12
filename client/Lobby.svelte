@@ -13,8 +13,8 @@
   import Drama from '@lucide/svelte/icons/drama'
   import HatGlasses from '@lucide/svelte/icons/hat-glasses'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
-  import { places, type Player, type Settings } from '../shared'
-  import { clock, placeName, send, ui, type Joined } from './session.svelte'
+  import { expansionIds, places, type Player, type Settings } from '../shared'
+  import { clock, send, ui, type Joined } from './session.svelte'
   import Modal from './Modal.svelte'
   import Confirm from './Confirm.svelte'
 
@@ -27,7 +27,7 @@
   let modal = $state<'maps' | 'time' | 'leave' | 'start' | 'kick' | null>(null)
   let kick = $state<Player>()
   let excluded = $state<string[]>([])
-  let pinned = $state('')
+  const selected = $derived(places.filter((p) => (s.pinned ? p.id === s.pinned : !s.excluded.includes(p.id))))
   let editing = $state('')
   const currentMaps = $derived(JSON.stringify([s.pinned, s.excluded]))
   let hours = $state(0)
@@ -52,17 +52,13 @@
   }
   function openPlaces() {
     editing = currentMaps
-    excluded = [...s.excluded]
-    pinned = s.pinned ?? ''
+    excluded = places.filter((p) => !selected.includes(p)).map((p) => p.id)
     modal = 'maps'
   }
   function togglePlace(id: string) {
     if (!host) return
     if (excluded.includes(id)) excluded = excluded.filter((item) => item !== id)
-    else {
-      if (id === pinned) pinned = ''
-      excluded = [...excluded, id]
-    }
+    else excluded = [...excluded, id]
   }
   $effect(() => {
     if ((modal === 'start' || modal === 'kick') && room.revision !== confirmedRevision) close()
@@ -128,23 +124,29 @@
     <div class="setting">
       <span><Drama />바보</span>{@render stepper('fools', '바보', 0, maxFools(s.spies))}
     </div>
-    <button
-      class="setting"
-      disabled={!host}
-      aria-label="직업 사용"
-      role="switch"
-      aria-checked={s.jobs}
-      onclick={() => configure({ jobs: !s.jobs })}
-    >
-      <span><BriefcaseBusiness />직업 사용</span>
-      <span class="switch" class:on={s.jobs}></span>
-    </button>
+    {#if host}
+      <button
+        class="setting"
+        disabled={ui.busy}
+        aria-label="직업 사용"
+        role="switch"
+        aria-checked={s.jobs}
+        onclick={() => configure({ jobs: !s.jobs })}
+      >
+        <span><BriefcaseBusiness />직업 사용</span>
+        <span class="switch" class:on={s.jobs}></span>
+      </button>
+    {:else}
+      <div class="setting">
+        <span><BriefcaseBusiness />직업 사용</span><b class="min-w-12 text-center">
+          {s.jobs ? '예' : '아니오'}
+        </b>
+      </div>
+    {/if}
     <button class="setting" onclick={openPlaces}>
       <span><MapPin />장소</span>
       <b class="flex items-center justify-end gap-1 text-right">
-        <span>
-          {placeName(s.pinned)}<small class="secondary block font-medium">제외 {s.excluded.length}곳</small>
-        </span>
+        <span>{selected.length === 1 ? selected[0].name : selected.length + '곳 중 무작위'}</span>
         <ChevronRight size={18} />
       </b>
     </button>
@@ -261,36 +263,40 @@
   </Modal>
 {:else if modal === 'maps'}
   <Modal title="장소 설정" {close}>
-    <label class="field-label" for="pinned">다음 판 장소</label>
-    <select id="pinned" class="field" disabled={!host} bind:value={pinned}>
-      <option value="">무작위</option>
-      {#each places as place (place.id)}
-        <option value={place.id} disabled={excluded.includes(place.id)}>{place.name}</option>
-      {/each}
-    </select>
-    <div class="my-3 flex items-center justify-between">
-      <p class="secondary text-sm">포함 {places.length - excluded.length}곳 · 제외 {excluded.length}곳</p>
-      {#if host}<button class="pill" onclick={() => (excluded = [])}>모두 포함</button>{/if}
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <b class="text-gold">{places.length - excluded.length} / {places.length}곳</b>
+      {#if host}
+        <div class="flex flex-wrap gap-2">
+          <button class="pill" onclick={() => (excluded = [...expansionIds])}>기본만 선택하기</button>
+          <button class="pill" onclick={() => (excluded = [])}>전체 선택</button>
+          <button class="pill" onclick={() => (excluded = places.map((p) => p.id))}>전체 해제</button>
+        </div>
+      {/if}
     </div>
-    {#if host}<p class="secondary mb-2 text-sm">제외할 장소의 체크를 해제해 주세요.</p>{/if}
+    <p class="secondary mb-2 text-sm" aria-live="polite">
+      {excluded.length === places.length
+        ? '장소를 한 곳 이상 선택해 주세요.'
+        : '선택한 장소 중 한 곳에서 게임이 시작돼요.'}
+    </p>
     <div class="max-h-[40dvh] overflow-y-auto overscroll-contain">
       {#each places as p (p.id)}
         <label class="map-option flex min-h-12 items-center gap-3">
           <input
             type="checkbox"
             checked={!excluded.includes(p.id)}
-            disabled={!host || (!excluded.includes(p.id) && excluded.length === places.length - 1)}
+            disabled={!host}
             onchange={() => togglePlace(p.id)}
           />
           {p.name}
+          {#if expansionIds.includes(p.id)}<small class="text-gold">확장팩</small>{/if}
           {#if excluded.includes(p.id)}<small class="secondary ml-auto">제외</small>{/if}
         </label>
       {/each}
     </div>
     <button
       class="primary mt-4 w-full"
-      disabled={ui.busy}
-      onclick={() => (host ? configure({ excluded, pinned: pinned || null }) : close())}
+      disabled={ui.busy || (host && excluded.length === places.length)}
+      onclick={() => (host ? configure({ excluded, pinned: null }) : close())}
     >
       {host ? '적용하기' : '닫기'}
     </button>

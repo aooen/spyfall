@@ -2,7 +2,15 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
-import { gameRules, places, type Action, type RoomView, type State, type Summary } from '../shared'
+import {
+  gameRules,
+  places,
+  resultRole,
+  type Action,
+  type RoomView,
+  type State,
+  type Summary,
+} from '../shared'
 import type { Room } from './engine'
 
 type Seat = {
@@ -13,13 +21,7 @@ type Seat = {
 
 const locations = new Map(places.map((p) => [p.id, p.name]))
 function personalResult(result: NonNullable<RoomView['result']>, id: string) {
-  const myRole = result.fools.includes(id) ? 'fool' : result.spies.includes(id) ? 'spy' : 'citizen'
-  const roleMessage = {
-    fool: '당신은 바보였습니다. 시민 팀이지만 다른 장소를 안내받았습니다.',
-    spy: '당신은 스파이였습니다.',
-    citizen: '당신은 시민이었습니다.',
-  }[myRole]
-  return { ...result, myRole, roleMessage, placeName: locations.get(result.place) }
+  return { ...result, ...resultRole(result, id), placeName: locations.get(result.place) }
 }
 const digest = (value: string) => createHash('sha256').update(value).digest()
 const roundId = z.string().uuid()
@@ -127,10 +129,10 @@ function toolsFor(open: (secret: string) => Seat) {
   tool('get_locations', '전체 장소 ID와 한국어 이름', {}, () => Object.fromEntries(locations))
   tool(
     'vote',
-    '익명 투표 또는 변경. get_state의 roundId, vote.voteRound, vote.ballotVersion 사용',
+    '익명 투표 또는 변경. target은 후보 ID, 기권은 null. get_state의 roundId, vote.voteRound, vote.ballotVersion 사용',
     {
       roundId,
-      target: z.string().uuid(),
+      target: z.string().uuid().nullable(),
       voteRound: z.number().int().positive(),
       ballotVersion: z.number().int().nonnegative(),
     },

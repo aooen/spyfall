@@ -3,13 +3,17 @@ import { createHash, randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Command, Player, State, Summary } from '../shared'
-import { act, advance, createRoom, removePlayer, viewRoom, type Room } from './engine'
+import { act, advance, createRoom, removePlayer, roomForPlayer, viewRoom, type Room } from './engine'
 import { createMcpHandler } from './mcp'
 
 type Member = Player & { roomId: string | null }
 type Row = { body: string; seen: number; revision: number }
 type Options = { dbPath: string; now?: () => number; basePath?: string; mcpKey?: string }
 const stale = '방 상태가 바뀌었어요. 다시 확인해 주세요.'
+
+function canLeave(room: Room, actorId: string, hostIdleMs: number) {
+  return room.phase === 'lobby' || (actorId !== room.hostId && hostIdleMs >= 60_000)
+}
 
 function requireThat(value: unknown, message = stale): asserts value {
   if (!value) throw new Error(message)
@@ -139,14 +143,14 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     if (!me) return state
     if (me.roomId) {
       const { body, seen, revision } = read(me.roomId)
-      const room: Room = JSON.parse(body)
+      const room = roomForPlayer(JSON.parse(body), me.id)
       if (state.me?.ai && room.phase === 'lobby' && room.lastResult?.aiIds.includes(me.id)) {
         state.lastResult = room.lastResult
       }
       state.room = {
         ...viewRoom(room, me.id),
         revision,
-        canLeave: room.phase === 'lobby' || (room.hostId !== me.id && time - seen >= 60_000),
+        canLeave: canLeave(room, me.id, time - seen),
       }
     } else {
       state.rooms = lobbyList()
@@ -193,7 +197,9 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     requireThat(me && me.roomId === roomId)
     const { body, seen, revision } = read(roomId)
     const room: Room = JSON.parse(body)
-    requireThat(room.roundId === roundId && room.phase === phase)
+    const visible = roomForPlayer(room, me.id)
+    requireThat(visible.roundId === roundId && visible.phase === phase)
+    if (visible !== room) requireThat(action.type === 'leave')
     if (phase === 'lobby') requireThat(command.revision === revision)
     if (action.type === 'vote') {
       // Other players may vote concurrently. Only my last ballot can invalidate my next one.

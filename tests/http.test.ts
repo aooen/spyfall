@@ -224,9 +224,10 @@ test('thirteen phones keep private cards, anonymous votes and results across res
   await state(town[0].token, first)
   const bystander = (await state(town[1].token)).room!.vote!
   expect(bystander.mine).toBeNull()
-  expect(bystander.tally[0]).toEqual({ id: caught.id, count: 1 })
-  expect(bystander.tally.reduce((sum, p) => sum + p.count, 0)).toBe(1)
-  const next = command({ type: 'next', voteRound }, voting)
+  expect(bystander).not.toHaveProperty('tally')
+  expect(bystander.candidates).toEqual(voting.players.map((p) => p.id))
+  await rejected(host, command({ type: 'next', voteRound }, voting))
+  const next = command({ type: 'next', voteRound, confirmed: true }, voting)
   await rejected(users[1].token, next)
   const guessing = (await state(host, next)).room!
   expect(guessing.phase).toBe('guess')
@@ -239,11 +240,31 @@ test('thirteen phones keep private cards, anonymous votes and results across res
   expect([...result.spies].sort()).toEqual(spies.map((u) => u.id).sort())
   expect(result.fools).toEqual([fools[0].id])
   now += 16_000
-  const again = (await state(host)).room!
+  const finished = (await state(host)).room!
+  expect(finished.phase).toBe('result')
+  expect(finished.canLeave).toBe(false)
+  const guestResult = (await state(users[1].token)).room!
+  expect(guestResult.canLeave).toBe(false)
+  await rejected(users[1].token, command({ type: 'abort' }, guestResult))
+  await rejected(users[1].token, command({ type: 'leave' }, guestResult))
+  const early = (await state(users[1].token, command({ type: 'return_lobby' }, guestResult))).room!
+  expect(early).toMatchObject({ phase: 'lobby', id: finished.id, roundId: null, canLeave: true })
+  expect(early.players).toHaveLength(13)
+  expect(early.result).toBeUndefined()
+  expect(early.settings.excluded).toContain('bank')
+  app.close()
+  app = openApp()
+  expect((await state(users[1].token)).room).toEqual(early)
+  expect((await state(users[2].token)).room?.phase).toBe('result')
+  expect((await state(users[1].token, command({ type: 'leave' }, early))).room).toBeUndefined()
+  expect((await state(host)).room?.phase).toBe('result')
+  const again = (await state(host, command({ type: 'return_lobby' }, finished))).room!
+  expect(again.settings.excluded).toEqual(early.settings.excluded)
+  expect((await state(users[2].token)).room?.phase).toBe('lobby')
   expect(again.phase).toBe('lobby')
   expect(again.settings.excluded).toContain('bank')
   expect(again.settings.pinned).toBeNull()
-  expect(again.players).toHaveLength(13)
+  expect(again.players).toHaveLength(12)
   expect((await state(host, start)).room!.phase).toBe('lobby')
 })
 
@@ -349,7 +370,10 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   expect(playing[fool]).not.toHaveProperty('result')
   expect(playing[fool]).not.toHaveProperty('lastResult')
   const voting = (await state(host, command({ type: 'skip' }, (await state(host)).room))).room!
-  expect(await call('get_state', bots[fool])).not.toHaveProperty('result')
+  const ballot = await call('get_state', bots[fool])
+  expect(ballot).not.toHaveProperty('result')
+  expect(ballot.vote).not.toHaveProperty('tally')
+  expect(ballot.vote.candidates).toEqual(voting.players.map((p) => p.id))
   await call('vote', {
     ...bots[citizen],
     target: playing[fool].me.id,
@@ -357,7 +381,20 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
     voteRound: 1,
     ballotVersion: 0,
   })
-  const web = await state(host, command({ type: 'next', voteRound: 1 }, voting))
+  const abstention = await call('vote', {
+    ...bots[fool],
+    target: null,
+    roundId: started.roundId,
+    voteRound: 1,
+    ballotVersion: 0,
+  })
+  expect(abstention).toMatchObject({ abstained: true, submitted: 2, eligible: 7 })
+  expect((await call('get_state', bots[spy])).vote).toMatchObject({
+    abstained: false,
+    submitted: 2,
+    eligible: 7,
+  })
+  const web = await state(host, command({ type: 'next', voteRound: 1, confirmed: true }, voting))
   expect(web.room?.result).not.toHaveProperty('myRole')
   const { result } = await call('get_state', bots[fool])
   expect(result.myRole).toBe('fool')
@@ -367,6 +404,8 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   now += 16000
   app.close()
   app = open()
+  expect((await call('get_state', bots[spy])).phase).toBe('result')
+  await state(host, command({ type: 'abort' }, web.room))
   expect((await call('get_state', bots[spy])).lastResult.myRole).toBe('spy')
   expect((await call('get_state', bots[fool])).lastResult).toEqual({ ...result, roundId: started.roundId })
   expect(await call('get_state', await joinBot('신규'))).not.toHaveProperty('lastResult')
@@ -451,7 +490,7 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
     if (spy >= 0) await call(spy, 'vote', ballot, true)
     expect((await call(voter, 'vote', ballot)).mine).toBe(target)
     await call(voter, 'vote', ballot, true)
-    const guess = (await state(host, command({ type: 'next', voteRound: 1 }, voting))).room!
+    const guess = (await state(host, command({ type: 'next', voteRound: 1, confirmed: true }, voting))).room!
     expect(guess.phase).toBe('guess')
     const input = { roundId, place: cards[voter].card.place, confirmed: true }
     await call(voter, 'guess_location', input, true)
@@ -460,6 +499,7 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
       expect((await call(spy, 'guess_location', input)).winner).toBe('spies')
     } else await state(host, command({ type: 'guess', place: input.place }, guess))
     now += 16000
+    await state(host, command({ type: 'abort' }, (await state(host)).room))
     await call(0, 'leave_room', { roomId: room.id, roundId: null, confirmed: true })
     expect((await state(host)).room?.players).toHaveLength(3)
   } finally {

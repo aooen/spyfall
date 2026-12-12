@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import Check from '@lucide/svelte/icons/check'
-  import X from '@lucide/svelte/icons/x'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import MapPin from '@lucide/svelte/icons/map-pin'
   import Users from '@lucide/svelte/icons/users'
@@ -10,7 +9,7 @@
   import Ellipsis from '@lucide/svelte/icons/ellipsis'
   import Trophy from '@lucide/svelte/icons/trophy'
   import Timer from '@lucide/svelte/icons/timer'
-  import { places, type Player } from '../shared'
+  import { places, resultRole, type Player } from '../shared'
   import { clock, send, ui, notify, placeName, type Joined } from './session.svelte'
   import Modal from './Modal.svelte'
   import Confirm from './Confirm.svelte'
@@ -27,7 +26,6 @@
   const roster = $derived(new Map(room.players.map((p) => [p.id, p])))
   const playerName = (id: string) => roster.get(id)?.name
   const caught = $derived(room.caughtId && playerName(room.caughtId))
-  const tied = $derived(vote && vote.tally[0].count > 0 && vote.tally[0].count === vote.tally[1]?.count)
   const parts = {
     lobby: '대기실',
     countdown: '게임 준비',
@@ -54,9 +52,13 @@
   let notes = $state<Notes>(untrack(savedNotes))
   const mapTab = $derived(notes.tab === 'map')
   const showMarks = $derived(!mapTab || card?.spy)
-  function mark(id: string, kind: 'yes' | 'no') {
-    if (notes.marks[id] === kind) delete notes.marks[id]
-    else notes.marks[id] = kind
+  function mark(id: string) {
+    const value = notes.marks[id]
+    if (value === 'no') delete notes.marks[id]
+    else notes.marks[id] = value === 'yes' ? 'no' : 'yes'
+  }
+  function memoLabel(id: string, name: string) {
+    return name + ({ yes: ' · 강조', no: ' · 취소선' }[notes.marks[id]] ?? ' · 표시 없음')
   }
   function tab(value: Notes['tab']) {
     notes.tab = value
@@ -92,32 +94,11 @@
   {/if}
 {/snippet}
 
-{#snippet memo(id: string, name: string)}
-  <div class="flex shrink-0 gap-2">
-    <button
-      class="mark yes"
-      aria-label={name + ' 체크'}
-      aria-pressed={notes.marks[id] === 'yes'}
-      onclick={() => mark(id, 'yes')}
-    >
-      <Check size={20} />
-    </button>
-    <button
-      class="mark no"
-      aria-label={name + ' X'}
-      aria-pressed={notes.marks[id] === 'no'}
-      onclick={() => mark(id, 'no')}
-    >
-      <X size={20} />
-    </button>
-  </div>
-{/snippet}
-
 <div class="game" class:paper={phase === 'play' || phase === 'vote' || phase === 'guess'}>
   <header class="game-top">
     <div class="game-bar">
       <div>
-        {#if room.canLeave}
+        {#if room.canLeave && phase !== 'result'}
           <button class="game-link" onclick={() => (modal = 'leave')}>나가기</button>
         {:else if phase === 'play'}
           <button class="game-link" onclick={() => (modal = 'card')}><Eye size={18} />내 카드</button>
@@ -127,7 +108,7 @@
         {#if phase === 'play'}<Timer size={21} />{clock(remaining)}{:else}{parts[phase]}{/if}
       </b>
       <div class="justify-self-end">
-        {#if host}
+        {#if host && phase !== 'result'}
           <button aria-label="게임 관리" class="icon-button" onclick={() => (modal = 'manage')}>
             <Ellipsis />
           </button>
@@ -155,49 +136,71 @@
       {/if}
     </main>
   {:else if phase === 'play'}
-    <main class="play-list">
-      {#if showMarks}
-        <p class="tip">✓ 또는 X를 눌러 나만의 메모를 남기세요. 같은 표시를 다시 누르면 지워져요.</p>
-      {:else}
-        <p class="tip">내 장소는 굵은 글씨로 표시돼요. 참여자 탭에서 나만의 메모를 남길 수 있어요.</p>
-      {/if}
-      {#each mapTab ? places : room.players as item (item.id)}
-        <div class="play-row" class:location={mapTab} class:actual={item.id === card?.place}>
-          <span>
-            {item.name}{#if item.id === me.id}
-              (나){/if}
-            {#if !mapTab && roster.get(item.id)?.ai}<span class="ai-badge ml-2">AI</span>{/if}
-          </span>
-          {#if showMarks}{@render memo(item.id, item.name)}{/if}
-        </div>
-      {/each}
+    <main class="notebook" class:map={mapTab}>
+      <p class="memo-tip">
+        {showMarks
+          ? '이름을 누르면 굵게 → 취소선 → 해제 순으로 바뀌어요.'
+          : '내 장소는 굵게 표시돼요. 참여자 탭에서 메모할 수 있어요.'}
+      </p>
+      <div class={mapTab ? 'map-grid' : 'people-list'}>
+        {#each mapTab ? places : room.players as item (item.id)}
+          <button
+            class="note"
+            class:strong={item.id === card?.place || (showMarks && notes.marks[item.id] === 'yes')}
+            class:struck={showMarks && notes.marks[item.id] === 'no'}
+            disabled={!showMarks}
+            aria-label={showMarks ? memoLabel(item.id, item.name) : undefined}
+            onclick={() => mark(item.id)}
+          >
+            <span>{item.name}{item.id === me.id ? ' (나)' : ''}</span>
+            {#if !mapTab && roster.get(item.id)?.ai}<span class="ai-badge">AI</span>{/if}
+          </button>
+        {/each}
+      </div>
     </main>
   {:else if phase === 'vote' && vote}
     <main class="play-list pt-7">
       <h1>{vote.voteRound > 1 ? '공동 1위 재투표' : '누가 스파이일까요?'}</h1>
       <p class="my-3 text-[15px] text-slate-600">
-        스파이를 제외한 모두가 투표해요. 방장이 마감하기 전까지 선택을 바꿀 수 있어요.
+        스파이를 제외한 모두가 투표해요. 기권도 참여로 집계되며 마감 전까지 선택을 바꿀 수 있어요.
       </p>
-      {#if tied}<div class="tip">현재 동점이에요. 다음으로 넘어가면 공동 1위만 다시 투표해요.</div>{/if}
+      <div
+        class="flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold"
+        aria-live="polite"
+      >
+        <UserRound size={17} /> 투표 참여
+        <progress
+          class="min-w-0 flex-1 accent-slate-800"
+          value={vote.submitted}
+          max={vote.eligible || 1}
+          aria-label="투표 참여율"
+        ></progress>
+        <span class="tabular-nums">{vote.submitted} / {vote.eligible}</span>
+      </div>
       <div class="mt-5 space-y-2">
-        {#each vote.tally as row (row.id)}
+        {#if vote.canVote}
+          <button
+            class="ballot justify-between font-semibold"
+            class:selected={vote.abstained}
+            disabled={ui.busy}
+            aria-pressed={vote.abstained}
+            onclick={() => send({ type: 'vote', target: null, voteRound: vote!.voteRound })}
+          >
+            기권{#if vote.abstained}<Check size={18} strokeWidth={3} />{/if}
+          </button>
+        {/if}
+        {#each vote.candidates as id (id)}
           <button
             class="ballot"
-            class:selected={row.id === vote.mine}
+            class:selected={id === vote.mine}
             disabled={!vote.canVote || ui.busy}
-            aria-pressed={row.id === vote.mine}
-            onclick={() => send({ type: 'vote', target: row.id, voteRound: vote!.voteRound })}
+            aria-pressed={id === vote.mine}
+            onclick={() => send({ type: 'vote', target: id, voteRound: vote!.voteRound })}
           >
             <span class="flex min-w-0 flex-1 items-center gap-2 text-left font-bold">
-              <span>{playerName(row.id)}{row.id === me.id ? ' (나)' : ''}</span>
-              {#if roster.get(row.id)?.ai}<span class="ai-badge">AI</span>{/if}
-              {#if row.id === vote.mine}<Check size={18} strokeWidth={3} />{/if}
-            </span>
-            <span class="sr-only">{row.count}표</span>
-            <span class="vote-icons" aria-hidden="true">
-              {#each Array(row.count) as _, i (i)}
-                <UserRound size={16} fill="currentColor" strokeWidth={1.5} />
-              {/each}
+              <span>{playerName(id)}{id === me.id ? ' (나)' : ''}</span>
+              {#if roster.get(id)?.ai}<span class="ai-badge">AI</span>{/if}
+              {#if id === vote.mine}<Check size={18} strokeWidth={3} />{/if}
             </span>
           </button>
         {/each}
@@ -206,8 +209,12 @@
         <div class="sticky-action">
           <button
             class="primary w-full"
-            disabled={!vote.tally[0].count || ui.busy}
-            onclick={() => (modal = 'next')}
+            disabled={ui.busy || !vote.submitted}
+            onclick={() => {
+              if (vote && vote.submitted === vote.eligible)
+                void send({ type: 'next', voteRound: vote.voteRound })
+              else modal = 'next'
+            }}
           >
             다음 <ChevronRight size={20} />
           </button>
@@ -220,20 +227,22 @@
       <p class="mt-3 mb-6 text-lg">하지만 {caught}님이 이 장소를 맞추면 스파이의 승리로 끝납니다.</p>
       {#if room.caughtId === me.id}
         <p class="tip">정답이라고 생각하는 장소를 하나 고르세요. 이전 메모도 함께 표시돼요.</p>
-        {#each places as p (p.id)}
-          <button
-            class="play-row w-full text-left"
-            onclick={() => {
-              guess = p.id
-              modal = 'guess'
-            }}
-          >
-            <span class="flex-1">{p.name}</span>
-            {#if notes.marks[p.id] === 'yes'}<Check color="#147d55" />
-            {:else if notes.marks[p.id] === 'no'}<X color="#c74545" />{/if}
-            <ChevronRight size={20} color="#8790a2" />
-          </button>
-        {/each}
+        <div class="map-grid">
+          {#each places as p (p.id)}
+            <button
+              class="note"
+              class:strong={notes.marks[p.id] === 'yes'}
+              class:struck={notes.marks[p.id] === 'no'}
+              aria-label={memoLabel(p.id, p.name)}
+              onclick={() => {
+                guess = p.id
+                modal = 'guess'
+              }}
+            >
+              <span>{p.name}</span>
+            </button>
+          {/each}
+        </div>
       {:else}
         <div class="tip">스파이가 장소를 고르고 있어요.</div>
       {/if}
@@ -255,7 +264,11 @@
     <main class="page text-center">
       <Trophy class="mx-auto mb-4 text-gold" size={54} />
       <h1 class="text-gold">{result.winner === 'spies' ? '스파이' : '시민'} 팀 우승!</h1>
-      <p class="my-5 text-lg">정답은 <b>{placeName(result.place)}</b>입니다.</p>
+      <p class="mt-5 text-lg">{resultRole(result, me.id).roleMessage}</p>
+      <p class="my-4 text-lg">
+        {#if room.shownPlace}내 카드에 표시된 장소는 <b>{placeName(room.shownPlace)}</b>입니다.<br />{/if}
+        실제 장소는 <b class="text-gold">{placeName(result.place)}</b>입니다.
+      </p>
       {#if caught}
         <p class="secondary mb-6">
           {caught}님{result.guess
@@ -264,6 +277,8 @@
               ? '이 장소를 고르지 못했어요.'
               : '은 스파이가 아니었습니다.'}
         </p>
+      {:else}
+        <p class="secondary mb-6">모든 제출표가 기권이라 지목된 사람이 없어요.</p>
       {/if}
       <section class="panel text-left">
         <h2 class="text-gold">스파이 · {result.spies.length}명</h2>
@@ -272,7 +287,12 @@
         <h2 class="text-gold">바보 · {result.fools.length}명 <small class="secondary">시민 팀</small></h2>
         <p class="mt-2 text-lg">{@render names(result.fools)}</p>
       </section>
-      <p class="secondary mt-7">{remaining}초 뒤 대기실로 돌아가요.</p>
+      <button class="primary mt-6 w-full" disabled={ui.busy} onclick={() => send({ type: 'return_lobby' })}>
+        대기실로 돌아가기
+      </button>
+      <p class="secondary mt-3 text-sm">
+        {host ? '아직 결과를 보는 참여자도 함께 돌아가요.' : '다른 참여자는 계속 결과를 볼 수 있어요.'}
+      </p>
     </main>
   {/if}
 </div>
@@ -285,6 +305,22 @@
 
 {#if modal === 'manage'}
   <Modal title="게임 관리" {close}>
+    {#if phase === 'play'}
+      <h2 class="mb-3 flex items-center gap-2"><Timer size={18} />시간 추가</h2>
+      <div class="mb-6 grid grid-cols-4 gap-2">
+        {#each [30, 60, 180, 300] as seconds (seconds)}
+          <button
+            class="step-time"
+            disabled={ui.busy}
+            onclick={async () => {
+              if (await send({ type: 'extend', seconds })) close()
+            }}
+          >
+            +{seconds < 60 ? seconds + '초' : seconds / 60 + '분'}
+          </button>
+        {/each}
+      </div>
+    {/if}
     {#if canSkip}<button class="primary mb-3 w-full" onclick={() => (modal = 'skip')}>
         제한 시간 종료 · 투표로 이동
       </button>{/if}
@@ -312,11 +348,13 @@
 {:else if modal === 'next' && vote}
   <Confirm
     title="투표를 마칠까요?"
-    detail={tied
-      ? '공동 1위끼리 재투표를 진행해요.'
-      : '현재 최다 득표자를 지목해요. 이후에는 투표를 바꿀 수 없어요.'}
-    label="다음"
-    action={{ type: 'next', voteRound: vote.voteRound }}
+    detail={vote.submitted < vote.eligible
+      ? '아직 ' +
+        (vote.eligible - vote.submitted) +
+        '명이 참여하지 않았어요. 지금까지 제출된 표만으로 마감할까요?'
+      : '모두 투표했어요. 지금 마감할까요?'}
+    label="투표 마감"
+    action={{ type: 'next', voteRound: vote.voteRound, confirmed: true }}
     {close}
   />
 {:else if modal === 'guess'}
@@ -329,7 +367,7 @@
   />
 {:else if modal === 'leave' && room.canLeave}
   <Confirm
-    title="게임에서 나갈까요?"
+    title="방에서 나갈까요?"
     detail="진행 중인 게임에는 다시 참여할 수 없어요."
     label="나가기"
     action={{ type: 'leave' }}

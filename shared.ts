@@ -12,7 +12,7 @@ export const gameRules = [
   },
   {
     title: '익명 투표로 스파이를 찾아요',
-    text: '스파이를 제외한 모두가 투표해요. 방장이 마감하기 전까지 바꿀 수 있고, 공동 1위가 나오면 그중에서 재투표해요.',
+    text: '스파이를 제외한 모두가 투표하거나 기권해요. 마감 전까지 바꿀 수 있어요. 공동 1위끼리 재투표하고, 아무도 지목되지 않으면 스파이 팀이 이겨요.',
   },
   {
     title: '마지막 추측으로 승부를 가려요',
@@ -21,6 +21,34 @@ export const gameRules = [
 ] as const
 
 export const places: { id: string; name: string; jobs: string[] }[] = catalog
+// Spyfall 2 IDs from adrianocola/spyfall, app/consts.js (DEFAULT_LOCATIONS).
+export const expansionIds = [
+  'amusement_park',
+  'art_museum',
+  'candy_factory',
+  'cat_show',
+  'cemetery',
+  'coal_mine',
+  'construction_site',
+  'gaming_convention',
+  'gas_station',
+  'harbor_docks',
+  'ice_hockey_stadium',
+  'jail',
+  'jazz_club',
+  'library',
+  'night_club',
+  'race_track',
+  'retirement_home',
+  'rock_concert',
+  'sightseeing_bus',
+  'stadium',
+  'subway',
+  'the_un',
+  'vineyard',
+  'wedding',
+  'zoo',
+]
 export type Player = { id: string; name: string; ai?: true }
 export type Phase = 'lobby' | 'countdown' | 'reveal' | 'play' | 'vote' | 'guess' | 'result'
 export interface Settings {
@@ -33,9 +61,10 @@ export interface Settings {
 }
 export type GameAction =
   | { type: 'settings'; settings: Settings }
-  | { type: 'start' | 'abort' | 'skip' }
-  | { type: 'vote'; target: string; voteRound: number }
-  | { type: 'next'; voteRound: number }
+  | { type: 'start' | 'abort' | 'skip' | 'return_lobby' }
+  | { type: 'extend'; seconds: number }
+  | { type: 'vote'; target: string | null; voteRound: number }
+  | { type: 'next'; voteRound: number; confirmed?: boolean }
   | { type: 'guess'; place: string }
 
 export type RoomView = {
@@ -51,12 +80,26 @@ export type RoomView = {
   vote?: {
     voteRound: number
     ballotVersion: number
-    tally: { id: string; count: number }[]
+    candidates: string[]
+    submitted: number
+    eligible: number
+    abstained: boolean
     canVote: boolean
     mine: string | null
   }
   caughtId?: string
+  shownPlace?: string
   result?: { spies: string[]; fools: string[]; winner: 'spies' | 'citizens'; place: string; guess?: string }
+}
+
+export function resultRole(result: NonNullable<RoomView['result']>, id: string) {
+  const myRole = result.fools.includes(id) ? 'fool' : result.spies.includes(id) ? 'spy' : 'citizen'
+  const roleMessage = {
+    fool: '당신은 바보였습니다. 시민 팀이지만 다른 장소를 안내받았습니다.',
+    spy: '당신은 스파이였습니다.',
+    citizen: '당신은 시민이었습니다.',
+  }[myRole]
+  return { myRole, roleMessage }
 }
 
 export type Summary = { id: string; name: string; host: string; count: number }
