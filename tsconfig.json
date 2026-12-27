@@ -1,4 +1,5 @@
 {
+  "exclude": ["website", "dist", "node_modules"],
   "compilerOptions": {
     "module": "ESNext",
     "target": "ES2022",

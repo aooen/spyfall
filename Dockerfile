@@ -2,8 +2,9 @@ FROM oven/bun:1.4.5 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY LICENSE tsconfig.json shared.ts i18n.ts ./
+COPY tsconfig.json shared.ts i18n.ts ./
 COPY locales ./locales
+COPY LICENSE ./
 COPY scripts ./scripts
 COPY assets ./assets
 COPY client ./client
@@ -11,12 +12,21 @@ COPY server ./server
 ARG PUBLIC_DEFAULT_LOCALE=en
 RUN bun run build && bun build server/index.ts --target=bun --env='PUBLIC_*' --outfile=app.js
 
+FROM node:24-bookworm-slim AS docs
+COPY --from=build /usr/local/bin/bun /usr/local/bin/bun
+WORKDIR /app/website
+COPY website/package.json website/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY website ./
+RUN bun run build
+
 FROM oven/bun:1.4.5-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 DB_PATH=/data/spyfall.sqlite
 RUN mkdir -p /data && chown bun:bun /data
 COPY --from=build /app/app.js ./
 COPY --from=build /app/dist ./dist
+COPY --from=docs /app/website/build ./website/build
 USER bun
 VOLUME /data
 EXPOSE 3000

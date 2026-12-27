@@ -1,4 +1,7 @@
 node_modules
+website/node_modules
+website/.docusaurus
+website/build
 dist
 data
 .git

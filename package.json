@@ -10,7 +10,8 @@
     "test": "bun test",
     "lint": "eslint .",
     "fmt": "prettier --write .",
-    "fmt:check": "prettier --check ."
+    "fmt:check": "prettier --check .",
+    "docs:build": "bun install --cwd website --frozen-lockfile && bun run --cwd website build"
   },
   "dependencies": {
     "@lucide/svelte": "^1.91.0",

@@ -1,6 +1,7 @@
 import { matchLocale, messages } from '../i18n'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { docsHandler } from './docs'
 import { createApp } from './app'
 
 const dbPath = process.env.DB_PATH || 'data/spyfall.sqlite'
@@ -48,6 +49,9 @@ for (const name of [
       : new Response(file, { headers }),
   )
 }
+const docs = await docsHandler(prefix)
+app.get(prefix + '/docs', docs)
+app.get(prefix + '/docs/*', docs)
 const server = Bun.serve({
   hostname: process.env.HOST || '0.0.0.0',
   port: Number(process.env.PORT || 3000),
