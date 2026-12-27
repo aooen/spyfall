@@ -9,6 +9,26 @@ const { default: Game } = await import('../client/Game.svelte')
 const { default: Lobby } = await import('../client/Lobby.svelte')
 const { default: App } = await import('../client/App.svelte')
 const { locale } = await import('../client/i18n.svelte')
+const { ui } = await import('../client/session.svelte')
+
+test('the GitHub link opens a new tab only on the name screen', () => {
+  const href = 'href="https://github.com/aooen/spyfall"'
+  const welcome = render(App).body
+  expect(welcome).toContain(href)
+  expect(welcome.indexOf(href)).toBeGreaterThan(welcome.indexOf('게임 방법'))
+  expect(welcome).toContain('target="_blank"')
+  const me = { id: 'host', name: 'Sam' }
+  try {
+    ui.entered = true
+    ui.state = { me, now: Date.now(), version: 1, rooms: [] }
+    expect(render(App).body).not.toContain(href)
+    ui.state.room = { ...viewRoom(createRoom('room', 'Friends', me), me.id), canLeave: true, revision: 1 }
+    expect(render(App).body).not.toContain(href)
+  } finally {
+    ui.entered = false
+    ui.state = null
+  }
+})
 
 beforeEach(() => {
   locale.current = 'ko'

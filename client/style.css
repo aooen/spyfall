@@ -891,6 +891,21 @@
     padding-right: 17px;
   }
 }
+.nav .github {
+  padding: 0;
+  width: 40px;
+  aspect-ratio: 1;
+}
+
+@media (max-width: 359px) {
+  .nav:has(.github) .brand {
+    font-size: 15px;
+  }
+  .nav:has(.github) .pill:not(.github) {
+    padding-inline: 8px;
+  }
+}
+
 @media (max-height: 700px) {
   .welcome-screen {
     padding-top: 4px;

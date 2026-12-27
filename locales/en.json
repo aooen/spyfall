@@ -6,6 +6,7 @@
   "wordmark": "SPYFALL",
   "tagline": "Ask questions. Spot the spy.",
   "howToPlay": "How to play",
+  "githubRepo": "Source code",
   "playerName": "Player name",
   "namePrompt": "Enter your name",
   "browseRooms": "Browse rooms",
