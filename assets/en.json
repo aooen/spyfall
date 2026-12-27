@@ -1,0 +1,633 @@
+[
+  {
+    "id": "jail",
+    "name": "Prison",
+    "jobs": [
+      "Wrongfully convicted inmate",
+      "Security camera operator",
+      "Security guard",
+      "Visitor",
+      "Lawyer",
+      "Cleaner",
+      "Warden",
+      "Criminal",
+      "Corrections officer",
+      "Madman"
+    ]
+  },
+  {
+    "id": "construction_site",
+    "name": "Construction Site",
+    "jobs": [
+      "Apprentice",
+      "Contractor",
+      "Crane operator",
+      "Trespasser",
+      "Safety officer",
+      "Electrician",
+      "Engineer",
+      "Architect",
+      "Construction worker",
+      "Construction worker"
+    ]
+  },
+  {
+    "id": "gaming_convention",
+    "name": "Gaming Convention",
+    "jobs": [
+      "Blogger",
+      "Cosplayer",
+      "Gamer",
+      "Visitor",
+      "Collector",
+      "Child",
+      "Security guard",
+      "Geek",
+      "Shy guest",
+      "Celebrity"
+    ]
+  },
+  {
+    "id": "wedding",
+    "name": "Wedding",
+    "jobs": [
+      "Ring bearer",
+      "Groom",
+      "Bride",
+      "Officiant",
+      "Photographer",
+      "Flower girl",
+      "Father of the bride",
+      "Wedding crasher",
+      "Groomsman",
+      "Relative"
+    ]
+  },
+  {
+    "id": "police_station",
+    "name": "Police Station",
+    "jobs": [
+      "Detective",
+      "Lawyer",
+      "Reporter",
+      "Criminologist",
+      "Records clerk",
+      "Patrol officer",
+      "Criminal"
+    ]
+  },
+  {
+    "id": "cat_show",
+    "name": "Cat Show",
+    "jobs": [
+      "Judge",
+      "Cat handler",
+      "Veterinarian",
+      "Security guard",
+      "Cat trainer",
+      "Cat lady",
+      "Animal lover",
+      "Cat owner",
+      "Cat",
+      "Cat"
+    ]
+  },
+  {
+    "id": "cemetery",
+    "name": "Cemetery",
+    "jobs": [
+      "Priest",
+      "Girl in a European dress",
+      "Grave robber",
+      "Poet",
+      "Mourner",
+      "Gatekeeper",
+      "Dead person",
+      "Relative",
+      "Flower seller",
+      "Gravedigger"
+    ]
+  },
+  {
+    "id": "sightseeing_bus",
+    "name": "Tour Bus",
+    "jobs": [
+      "Senior citizen",
+      "Solo traveler",
+      "Bus driver",
+      "Angry child",
+      "Tourist",
+      "Tour guide",
+      "Photographer",
+      "Tourist",
+      "Lost traveler",
+      "Tourist"
+    ]
+  },
+  {
+    "id": "the_un",
+    "name": "Parliament Building",
+    "jobs": [
+      "Diplomat",
+      "Interpreter",
+      "Braggart",
+      "Tourist",
+      "Delegate",
+      "Reporter",
+      "Minister",
+      "Speaker",
+      "Secretary-general",
+      "Lobbyist"
+    ]
+  },
+  {
+    "id": "military_base",
+    "name": "Military Base",
+    "jobs": ["Deserter", "Colonel", "Medic", "Soldier", "Sniper", "Officer", "Tank driver"]
+  },
+  {
+    "id": "night_club",
+    "name": "Nightclub",
+    "jobs": [
+      "Regular",
+      "Bartender",
+      "Bouncer",
+      "Dancer",
+      "Pickup artist",
+      "Party girl",
+      "Model",
+      "Handsome guy",
+      "Drunk guest",
+      "Wallflower"
+    ]
+  },
+  {
+    "id": "polar_station",
+    "name": "Antarctic Base",
+    "jobs": [
+      "Medic",
+      "Geologist",
+      "Expedition leader",
+      "Biologist",
+      "Radio operator",
+      "Hydrologist",
+      "Meteorologist"
+    ]
+  },
+  {
+    "id": "amusement_park",
+    "name": "Amusement Park",
+    "jobs": [
+      "Ride attendant",
+      "Parent",
+      "Food vendor",
+      "Cashier",
+      "Happy child",
+      "Angry child",
+      "Teenage boy",
+      "Cleaner",
+      "Security guard",
+      "Parent"
+    ]
+  },
+  {
+    "id": "embassy",
+    "name": "Embassy",
+    "jobs": ["Security guard", "Secretary", "Ambassador", "Civil servant", "Tourist", "Refugee", "Diplomat"]
+  },
+  {
+    "id": "cathedral",
+    "name": "Cathedral",
+    "jobs": ["Clergyman", "Beggar", "Sinner", "Parishioner", "Tourist", "Sponsor", "Choir member"]
+  },
+  {
+    "id": "university",
+    "name": "University",
+    "jobs": [
+      "Graduate student",
+      "Professor",
+      "Department chair",
+      "Psychologist",
+      "Maintenance worker",
+      "Student",
+      "Cleaner"
+    ]
+  },
+  {
+    "id": "supermarket",
+    "name": "Supermarket",
+    "jobs": ["Customer", "Cashier", "Butcher", "Cleaner", "Security guard", "Food sampler", "Shelf stocker"]
+  },
+  {
+    "id": "library",
+    "name": "Library",
+    "jobs": [
+      "Senior citizen",
+      "Newspaper reporter",
+      "Author",
+      "Volunteer",
+      "Genius",
+      "Student",
+      "Librarian",
+      "Loud talker",
+      "Bookworm",
+      "Boring person"
+    ]
+  },
+  {
+    "id": "zoo",
+    "name": "Zoo",
+    "jobs": [
+      "Zookeeper",
+      "Tourist",
+      "Photographer",
+      "Child",
+      "Veterinarian",
+      "Tourist",
+      "Food vendor",
+      "Cashier",
+      "Zookeeper",
+      "Researcher"
+    ]
+  },
+  {
+    "id": "rock_concert",
+    "name": "Rock Concert",
+    "jobs": [
+      "Dancer",
+      "Singer",
+      "Fan",
+      "Guitarist",
+      "Drummer",
+      "Lighting technician",
+      "Rocker",
+      "Security guard",
+      "Bassist",
+      "Stage technician"
+    ]
+  },
+  {
+    "id": "restaurant",
+    "name": "Restaurant",
+    "jobs": ["Musician", "Customer", "Doorman", "Hostess", "Head chef", "Food critic", "Waiter"]
+  },
+  {
+    "id": "art_museum",
+    "name": "Art Museum",
+    "jobs": [
+      "Ticket seller",
+      "Student",
+      "Visitor",
+      "Teacher",
+      "Security guard",
+      "Painter",
+      "Art collector",
+      "Art critic",
+      "Photographer",
+      "Tourist"
+    ]
+  },
+  {
+    "id": "hospital",
+    "name": "Hospital",
+    "jobs": ["Nurse", "Doctor", "Anesthesiologist", "Intern", "Patient", "Therapist", "Surgeon"]
+  },
+  {
+    "id": "candy_factory",
+    "name": "Candy Factory",
+    "jobs": [
+      "Red-haired child",
+      "Pastry chef",
+      "Visitor",
+      "Taste tester",
+      "Chocolatier",
+      "Taste tester",
+      "Supplier",
+      "Oompa Loompa",
+      "Inspector",
+      "Machine operator"
+    ]
+  },
+  {
+    "id": "circus_tent",
+    "name": "Circus",
+    "jobs": ["Acrobat", "Animal trainer", "Magician", "Visitor", "Fire performer", "Clown", "Juggler"]
+  },
+  {
+    "id": "retirement_home",
+    "name": "Retirement Community",
+    "jobs": [
+      "Relative",
+      "Card player",
+      "Senior citizen",
+      "Nurse",
+      "Caretaker",
+      "Cook",
+      "Blind person",
+      "Psychologist",
+      "Senior citizen",
+      "Nurse"
+    ]
+  },
+  {
+    "id": "ice_hockey_stadium",
+    "name": "Ice Hockey Arena",
+    "jobs": [
+      "Hockey fan",
+      "Paramedic",
+      "Hockey player",
+      "Food vendor",
+      "Security guard",
+      "Goalie",
+      "Coach",
+      "Referee",
+      "Spectator",
+      "Hockey player"
+    ]
+  },
+  {
+    "id": "passenger_train",
+    "name": "Passenger Train",
+    "jobs": [
+      "Mechanic",
+      "Border patrol agent",
+      "Conductor",
+      "Passenger",
+      "Dining car chef",
+      "Repair technician",
+      "Locomotive stoker"
+    ]
+  },
+  {
+    "id": "airplane",
+    "name": "Airplane",
+    "jobs": [
+      "First-class passenger",
+      "Air marshal",
+      "Mechanic",
+      "Economy passenger",
+      "Flight attendant",
+      "Copilot",
+      "Captain"
+    ]
+  },
+  {
+    "id": "movie_studio",
+    "name": "Film Studio",
+    "jobs": [
+      "Stunt performer",
+      "Sound engineer",
+      "Camera operator",
+      "Director",
+      "Costume designer",
+      "Actor",
+      "Producer"
+    ]
+  },
+  {
+    "id": "day_spa",
+    "name": "Hot Springs Spa",
+    "jobs": [
+      "Guest",
+      "Stylist",
+      "Massage therapist",
+      "Manicurist",
+      "Makeup artist",
+      "Dermatologist",
+      "Esthetician"
+    ]
+  },
+  {
+    "id": "vineyard",
+    "name": "Vineyard",
+    "jobs": [
+      "Gardener",
+      "Food tour guide",
+      "Winemaker",
+      "Exporter",
+      "Butler",
+      "Wine taster",
+      "Sommelier",
+      "Wealthy owner",
+      "Vineyard manager",
+      "Wine researcher"
+    ]
+  },
+  {
+    "id": "space_station",
+    "name": "Space Station",
+    "jobs": ["Engineer", "Alien", "Space tourist", "Pilot", "Commander", "Scientist", "Doctor"]
+  },
+  {
+    "id": "ocean_liner",
+    "name": "Ocean Liner",
+    "jobs": ["Wealthy passenger", "Cook", "Captain", "Bartender", "Musician", "Waiter", "Mechanic"]
+  },
+  {
+    "id": "stadium",
+    "name": "Track and Field Meet",
+    "jobs": [
+      "Paramedic",
+      "Hammer thrower",
+      "Athlete",
+      "Commentator",
+      "Spectator",
+      "Security guard",
+      "Judge",
+      "Food vendor",
+      "High jumper",
+      "Sprinter"
+    ]
+  },
+  {
+    "id": "bank",
+    "name": "Bank",
+    "jobs": [
+      "Armored truck driver",
+      "Manager",
+      "Construction consultant",
+      "Customer",
+      "Robber",
+      "Security guard",
+      "Bank teller"
+    ]
+  },
+  {
+    "id": "race_track",
+    "name": "Racetrack",
+    "jobs": [
+      "Team leader",
+      "Race car driver",
+      "Engineer",
+      "Spectator",
+      "Race official",
+      "Mechanic",
+      "Food vendor",
+      "Commentator",
+      "Sports journalist",
+      "Spectator"
+    ]
+  },
+  {
+    "id": "submarine",
+    "name": "Submarine",
+    "jobs": [
+      "Cook",
+      "Commander",
+      "Sonar technician",
+      "Electronics technician",
+      "Sailor",
+      "Radio operator",
+      "Navigator"
+    ]
+  },
+  {
+    "id": "jazz_club",
+    "name": "Jazz Club",
+    "jobs": [
+      "Doorman",
+      "Drummer",
+      "Pianist",
+      "Saxophonist",
+      "Singer",
+      "Jazz lover",
+      "Dancer",
+      "Bartender",
+      "VIP",
+      "Waiter"
+    ]
+  },
+  {
+    "id": "service_station",
+    "name": "Auto Repair Shop",
+    "jobs": [
+      "Manager",
+      "Tire specialist",
+      "Motorcyclist",
+      "Car owner",
+      "Car wash attendant",
+      "Electrician",
+      "Mechanic"
+    ]
+  },
+  {
+    "id": "gas_station",
+    "name": "Gas Station",
+    "jobs": [
+      "Car enthusiast",
+      "Pump attendant",
+      "Shop owner",
+      "Shopper",
+      "Car wash machine",
+      "Cashier",
+      "Customer",
+      "Recreation coordinator",
+      "Pump attendant",
+      "Manager"
+    ]
+  },
+  {
+    "id": "crusader_army",
+    "name": "Medieval Army",
+    "jobs": ["Monk", "Arab prisoner", "Servant", "Bishop", "Squire", "Archer", "Knight"]
+  },
+  {
+    "id": "subway",
+    "name": "Subway",
+    "jobs": [
+      "Tourist",
+      "Subway technician",
+      "Ticket inspector",
+      "Pregnant woman",
+      "Pickpocket",
+      "Cleaner",
+      "Office worker",
+      "Ticket seller",
+      "Elderly woman",
+      "Blind man"
+    ]
+  },
+  {
+    "id": "broadway_theater",
+    "name": "Broadway Theater",
+    "jobs": ["Coat check attendant", "Prompter", "Cashier", "Guest", "Director", "Actor", "Troupe member"]
+  },
+  {
+    "id": "casino",
+    "name": "Casino",
+    "jobs": ["Bartender", "Head of security", "Doorman", "Manager", "Cheat", "Dealer", "Gambler"]
+  },
+  {
+    "id": "coal_mine",
+    "name": "Coal Mine",
+    "jobs": [
+      "Safety officer",
+      "Miner",
+      "Supervisor",
+      "Dump truck driver",
+      "Driller",
+      "Coordinator",
+      "Blasting technician",
+      "Miner",
+      "Waste handler",
+      "Laborer"
+    ]
+  },
+  {
+    "id": "school",
+    "name": "School",
+    "jobs": [
+      "PE teacher",
+      "Student",
+      "Principal",
+      "Security guard",
+      "Cleaner",
+      "Cafeteria worker",
+      "Maintenance worker"
+    ]
+  },
+  {
+    "id": "harbor_docks",
+    "name": "Harbor",
+    "jobs": [
+      "Dockworker",
+      "Old pirate",
+      "Captain",
+      "Sailor",
+      "Dockworker",
+      "Fisherman",
+      "Exporter",
+      "Cargo supervisor",
+      "Cargo inspector",
+      "Smuggler"
+    ]
+  },
+  {
+    "id": "beach",
+    "name": "Beach",
+    "jobs": [
+      "Beachside waitress",
+      "Kitesurfer",
+      "Lifeguard",
+      "Thief",
+      "Swimmer",
+      "Beach photographer",
+      "Ice cream truck driver"
+    ]
+  },
+  {
+    "id": "pirate_ship",
+    "name": "Pirate Ship",
+    "jobs": ["Cook", "Sailor", "Enslaved person", "Gunner", "Tied-up prisoner", "Cabin boy", "Brave captain"]
+  },
+  {
+    "id": "hotel",
+    "name": "Hotel",
+    "jobs": ["Doorman", "Security guard", "Manager", "Housekeeping manager", "Guest", "Bartender", "Porter"]
+  },
+  {
+    "id": "corporate_party",
+    "name": "Company Year-End Party",
+    "jobs": ["Entertainer", "Manager", "Party crasher", "Host", "Secretary", "Accountant", "Delivery driver"]
+  }
+]

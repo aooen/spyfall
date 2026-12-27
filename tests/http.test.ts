@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { createApp } from '../server/app'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { gameRules, places, type Action, type Command, type State } from '../shared'
+import { places, type Action, type Command, type State } from '../shared'
+import { gameRulesFor, messages, placesFor, roleMessage } from '../i18n'
 
 let app: ReturnType<typeof createApp>
 let directory: string
@@ -334,9 +335,13 @@ test('MCP is opt-in, scoped to the configured path and rejects unauthenticated r
     )
     const headers = { Authorization: 'Bearer test-key' }
     expect((await scoped.app.request(endpoint, { headers })).status).toBe(405)
-    expect(
-      (await scoped.app.request(endpoint, { headers: { ...headers, Origin: 'https://example.com' } })).status,
-    ).toBe(403)
+    for (const origin of ['https://example.com', 'http://localhost', 'null', '']) {
+      const request = new Request('http://localhost' + endpoint, {
+        method: 'POST',
+        headers: { ...headers, Origin: origin },
+      })
+      expect((await scoped.fetch(request)).status).toBe(403)
+    }
   } finally {
     scoped.close()
   }
@@ -347,10 +352,14 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   const open = () => createApp({ dbPath: join(directory, 'test.sqlite'), now: () => now, mcpKey: '' })
   app = open()
   const { host, view } = await lobby(1)
-  async function call(name: string, args: Record<string, unknown>) {
+  async function call(name: string, args: Record<string, unknown>, language = 'ko-KR') {
     const response = await app.app.request('/mcp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'Accept-Language': language,
+      },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
@@ -372,7 +381,7 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   // Two fools guarantee an AI fool even if the human host gets the other card.
   const bots = await Promise.all(Array.from({ length: 9 }, (_, i) => joinBot('AI' + i)))
   const lobbyRoom = (await state(host)).room!
-  const settings = { ...lobbyRoom.settings, spies: 3, fools: 2, pinned: 'bank' }
+  const settings = { ...lobbyRoom.settings, spies: 3, fools: 2, pinned: 'bank', jobs: true }
   const ready = (await state(host, command({ type: 'settings', settings }, lobbyRoom))).room!
   const started = (await state(host, command({ type: 'start' }, ready))).room!
   now += 8100
@@ -380,6 +389,12 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   const fool = playing.findIndex((s) => !s.card.spy && s.card.place !== 'bank')
   const citizen = playing.findIndex((s) => s.card.place === 'bank')
   const spy = playing.findIndex((s) => s.card.spy)
+  const englishCard = (await call('get_state', bots[citizen], 'en-US')).card
+  expect(englishCard.place).toBe('bank')
+  expect(englishCard.placeName).toBe('Bank')
+  expect(placesFor('en').find((p) => p.id === 'bank')!.jobs).toContain(englishCard.job)
+  expect(playing[citizen].card.placeName).toBe('은행')
+  expect(placesFor('ko').find((p) => p.id === 'bank')!.jobs).toContain(playing[citizen].card.job)
   expect(playing[fool].card.spy).toBe(false)
   expect(Object.keys(playing[fool].card).sort()).toEqual(Object.keys(playing[citizen].card).sort())
   expect(playing[fool]).not.toHaveProperty('result')
@@ -413,7 +428,10 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   expect(web.room?.result).not.toHaveProperty('myRole')
   const { result } = await call('get_state', bots[fool])
   expect(result.myRole).toBe('fool')
-  expect(result.roleMessage).toContain('당신은 바보였습니다')
+  expect(result.roleMessage).toBe(roleMessage('ko', 'fool', 'citizens'))
+  const englishResult = (await call('get_state', bots[fool], 'en-US')).result
+  expect(englishResult.roleMessage).toBe(roleMessage('en', 'fool', 'citizens'))
+  expect(englishResult.placeName).toBe('Bank')
   expect(result.placeName).toBe(playing[citizen].card.placeName)
   expect((await call('get_state', bots[citizen])).result.myRole).toBe('citizen')
   now += 16000
@@ -452,7 +470,7 @@ test('MCP reveals actual roles only at results and recovers a missed result for 
   expect(await call('get_state', allBots[observer])).not.toHaveProperty('shownPlace')
   const won = await call('guess_location', { ...allBots[caught], roundId, place: 'bank', confirmed: true })
   expect(won).toMatchObject({ winner: 'fools', myTeam: 'fools', myRole: 'fool' })
-  expect(won.roleMessage).toContain('바보 팀')
+  expect(won.roleMessage).toBe(roleMessage('ko', 'fool', 'fools'))
 })
 
 test('MCP shares web rules and keeps separate persistent seats and cards', async () => {
@@ -464,10 +482,11 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
   reopen()
   const { host, view } = await lobby(1)
   const clients = await Promise.all(
-    [0, 1, 2].map(async () => {
+    ['en', 'ko-KR', 'en-US'].map(async (language) => {
       const client = new Client({ name: 'test', version: '1.0.0' })
       await client.connect(
         new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+          requestInit: { headers: { 'Accept-Language': language } },
           fetch: async (url, init) => app.fetch(new Request(url, init)),
         }),
       )
@@ -494,9 +513,17 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
       'register_player',
       'vote',
     ])
-    expect(await call(0, 'get_rules')).toEqual(gameRules)
+    for (const [index, language] of ['en', 'ko'].entries()) {
+      const tools = (await clients[index].listTools()).tools
+      expect(tools.find((tool) => tool.name === 'get_rules')?.description).toBe(
+        messages(language).mcpGetRules,
+      )
+      expect(await call(index, 'get_rules')).toEqual(gameRulesFor(language))
+      expect(await call(index, 'list_rooms', { token: randomBytes(32).toString('hex') }, true)).toBe(
+        messages(language).mcpInvalidToken,
+      )
+    }
     await call(0, 'get_state', {}, true)
-    await call(0, 'list_rooms', { token: randomBytes(32).toString('hex') }, true)
     for (let i = 0; i < 3; i++) {
       const { me, token } = await call(0, 'register_player', { name: '로봇' + i })
       expect(me).toMatchObject({ name: '로봇' + i, ai: true })
@@ -506,6 +533,8 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
     expect(new Set(tokens).size).toBe(3)
     expect((await call(0, 'list_rooms'))[0].id).toBe(view.id)
     expect(Object.keys(await call(0, 'get_locations'))).toHaveLength(52)
+    expect((await call(0, 'get_locations')).bank).toBe('Bank')
+    expect((await call(1, 'get_locations')).bank).toBe('은행')
     for (let i = 0; i < 3; i++) await call(i, 'join_room', { roomId: view.id })
     const room = (await state(host)).room!
     expect(room.players.map((p) => !!p.ai)).toEqual([false, true, true, true])
@@ -561,3 +590,23 @@ test('MCP shares web rules and keeps separate persistent seats and cards', async
     await Promise.all(clients.map((client) => client.close()))
   }
 }, 10000)
+
+test('large groups can start a round and duplicate names trigger localized errors', async () => {
+  const { view, host } = await lobby(20)
+  const visitor = randomBytes(32).toString('hex')
+  await state(visitor, command({ type: 'name', name: view.players[0].name }))
+  for (const lang of ['en', 'ko']) {
+    const response = await app.app.request('/api/action', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + visitor,
+        'Content-Type': 'application/json',
+        'Accept-Language': lang,
+      },
+      body: JSON.stringify(command({ type: 'join', id: view.id })),
+    })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: messages(lang).errorDuplicateName })
+  }
+  expect((await state(host, command({ type: 'start' }, view))).room?.players).toHaveLength(20)
+})

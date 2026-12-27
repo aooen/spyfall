@@ -1,3 +1,4 @@
+import { GameError, type ErrorKey } from './errors'
 import { randomInt, randomUUID } from 'node:crypto'
 import {
   expansionIds,
@@ -50,8 +51,8 @@ export function createRoom(id: string, name: string, host: Player): Room {
   }
 }
 
-function ensure(condition: unknown, message = '지금은 할 수 없는 동작이에요.'): asserts condition {
-  if (!condition) throw new Error(message)
+function ensure(condition: unknown, message: ErrorKey = 'errorAction'): asserts condition {
+  if (!condition) throw new GameError(message)
 }
 
 function normalizeCounts(room: Room) {
@@ -62,24 +63,18 @@ function normalizeCounts(room: Room) {
 }
 
 function validateSettings(input: Settings, n: number): Settings {
-  ensure(input && typeof input === 'object', '게임 설정을 확인해 주세요.')
+  ensure(input && typeof input === 'object', 'errorSettings')
   const { seconds, spies, fools, jobs, excluded, pinned } = input
-  ensure(
-    Number.isInteger(seconds) && seconds >= 1 && seconds <= 86400,
-    '제한 시간은 1초부터 24시간까지 설정할 수 있어요.',
-  )
+  ensure(Number.isInteger(seconds) && seconds >= 1 && seconds <= 86400, 'errorDuration')
   // A room with one or two members may configure the other options before anyone else joins.
-  ensure(
-    Number.isInteger(spies) && spies >= 0 && Number.isInteger(fools) && fools >= 0,
-    '스파이와 바보 인원은 0 이상의 정수로 설정해 주세요.',
-  )
-  ensure(spies + fools <= maxSpecialRoles(n), '시민이 최소 한 명은 남아야 해요.')
-  ensure(spies + fools > 0, '스파이나 바보가 최소 한 명은 있어야 해요.')
-  ensure(typeof jobs === 'boolean', '직업 사용 여부를 확인해 주세요.')
-  ensure(Array.isArray(excluded) && excluded.every((id) => byId.has(id)), '제외할 장소를 확인해 주세요.')
+  ensure(Number.isInteger(spies) && spies >= 0 && Number.isInteger(fools) && fools >= 0, 'errorRoleCounts')
+  ensure(spies + fools <= maxSpecialRoles(n), 'errorCitizen')
+  ensure(spies + fools > 0, 'errorSpecial')
+  ensure(typeof jobs === 'boolean', 'errorJobs')
+  ensure(Array.isArray(excluded) && excluded.every((id) => byId.has(id)), 'errorExclusions')
   const unique = [...new Set(excluded)]
-  ensure(unique.length < places.length, '장소를 하나 이상 포함해 주세요.')
-  ensure(pinned === null || (byId.has(pinned) && !unique.includes(pinned)), '다음 장소는 제외할 수 없어요.')
+  ensure(unique.length < places.length, 'errorNoPlaces')
+  ensure(pinned === null || (byId.has(pinned) && !unique.includes(pinned)), 'errorPinned')
   return { seconds, spies, fools, jobs, excluded: unique, pinned }
 }
 
@@ -107,7 +102,7 @@ function jobDeck(placeId: string) {
 }
 
 function start(room: Room, now: number) {
-  ensure(room.players.length >= 3, '3명 이상 모이면 시작할 수 있어요.')
+  ensure(room.players.length >= 3, 'errorTooFew')
   const settings = validateSettings(room.settings, room.players.length)
   const pool = places.filter((p) => !settings.excluded.includes(p.id))
   const place = settings.pinned ?? pick(pool).id
@@ -197,7 +192,7 @@ export function advance(room: Room, now: number): boolean {
         room.deadline = null
         return true
       default:
-        throw new Error('제한 시간이 없는 단계예요.')
+        throw new GameError('errorNoTimer')
     }
   }
   return previous !== room.phase
@@ -214,7 +209,7 @@ function finish(room: Room, winner: Team, guess?: string) {
 }
 
 export function removePlayer(room: Room, id: string, _now = Date.now()) {
-  ensure(room.hostId !== id, '방장이 나가면 방을 닫아야 해요.')
+  ensure(room.hostId !== id, 'errorHostLeaving')
   room.players = room.players.filter((p) => p.id !== id)
   if (room.phase === 'lobby') normalizeCounts(room)
   // Explicit departures never rewrite the roster or change a role that was already dealt.
@@ -240,11 +235,8 @@ function tally(round: Round) {
 function resolveVote(room: Room, confirmed?: boolean) {
   const round = room.round!
   const { submitted, eligible } = participation(room, round)
-  ensure(submitted > 0, '최소 한 명이 투표하거나 기권한 뒤에 진행해 주세요.')
-  ensure(
-    submitted === eligible || confirmed === true,
-    '아직 투표하지 않은 사람이 있어요. 마감을 확인해 주세요.',
-  )
+  ensure(submitted > 0, 'errorNoVotes')
+  ensure(submitted === eligible || confirmed === true, 'errorPendingVotes')
   const scores = tally(round)
   const team = opposingTeam(round)
   if (scores[0].count === 0) return finish(room, team)
@@ -266,10 +258,10 @@ function resolveVote(room: Room, confirmed?: boolean) {
 export function act(room: Room, actorId: string, action: GameAction, now: number) {
   ensure(
     room.players.some((p) => p.id === actorId),
-    '참여 중인 방이 아니에요.',
+    'errorMembership',
   )
   if (action.type !== 'vote' && action.type !== 'guess' && action.type !== 'return_lobby') {
-    ensure(actorId === room.hostId, '방장만 할 수 있어요.')
+    ensure(actorId === room.hostId, 'errorHost')
   }
   const round = room.round
   switch (action.type) {
@@ -291,13 +283,10 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
       else if (!round.returned?.includes(actorId)) (round.returned ??= []).push(actorId)
       break
     case 'extend':
-      ensure(
-        room.phase === 'play' && room.deadline !== null && room.deadline > now,
-        '추리 시간에만 연장할 수 있어요.',
-      )
+      ensure(room.phase === 'play' && room.deadline !== null && room.deadline > now, 'errorExtendPhase')
       ensure(
         Number.isInteger(action.seconds) && action.seconds > 0 && action.seconds <= 86400,
-        '추가 시간을 확인해 주세요.',
+        'errorExtension',
       )
       room.deadline += action.seconds * 1000
       break
@@ -306,33 +295,24 @@ export function act(room: Room, actorId: string, action: GameAction, now: number
       beginVote(room)
       break
     case 'vote':
-      ensure(
-        room.phase === 'vote' && round && action.voteRound === round.voteRound,
-        '투표가 변경됐어요. 다시 확인해 주세요.',
-      )
-      ensure(!round.cards[actorId].spy, '스파이는 투표할 수 없어요.')
-      ensure(action.target === null || round.candidates.includes(action.target), '투표 대상을 확인해 주세요.')
+      ensure(room.phase === 'vote' && round && action.voteRound === round.voteRound, 'errorVoteRound')
+      ensure(!round.cards[actorId].spy, 'errorSpyVote')
+      ensure(action.target === null || round.candidates.includes(action.target), 'errorCandidate')
       round.votes[actorId] = action.target
       round.ballotVersions[actorId] = (round.ballotVersions[actorId] ?? 0) + 1
       break
     case 'next':
-      ensure(
-        room.phase === 'vote' && round && action.voteRound === round.voteRound,
-        '투표가 변경됐어요. 다시 확인해 주세요.',
-      )
+      ensure(room.phase === 'vote' && round && action.voteRound === round.voteRound, 'errorVoteRound')
       resolveVote(room, action.confirmed)
       break
     case 'guess':
-      ensure(
-        room.phase === 'guess' && round && round.caughtId === actorId,
-        '지목된 사람만 장소를 고를 수 있어요.',
-      )
-      ensure(byId.has(action.place), '목록에서 장소를 골라 주세요.')
-      ensure(action.place !== round.cards[actorId].place, '내 카드에 표시된 장소는 정답이 아니에요.')
+      ensure(room.phase === 'guess' && round && round.caughtId === actorId, 'errorAccused')
+      ensure(byId.has(action.place), 'errorLocation')
+      ensure(action.place !== round.cards[actorId].place, 'errorShownPlace')
       finish(room, action.place === round.place ? opposingTeam(round) : 'citizens', action.place)
       break
     default:
-      throw new Error('알 수 없는 요청이에요.')
+      throw new GameError('errorUnknown')
   }
 }
 
@@ -341,7 +321,7 @@ export function viewRoom(room: Room, actorId: string): RoomView {
   const { id, name, hostId, players, phase, roundId, deadline, settings, round } = room
   ensure(
     players.some((player) => player.id === actorId),
-    '참여 중인 방이 아니에요.',
+    'errorMembership',
   )
   const view: RoomView = {
     id,

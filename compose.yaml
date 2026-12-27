@@ -1,6 +1,9 @@
 services:
   spyfall:
-    build: .
+    build:
+      context: .
+      args:
+        PUBLIC_DEFAULT_LOCALE: '${PUBLIC_DEFAULT_LOCALE:-en}'
     image: spyfall:latest
     restart: unless-stopped
     environment:

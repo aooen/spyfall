@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { gameRules } from '../shared'
+  import { gameRulesFor, localeNames } from '../i18n'
+  import { chooseLocale, locale, t } from './i18n.svelte'
+  import Languages from '@lucide/svelte/icons/languages'
   import BookOpen from '@lucide/svelte/icons/book-open'
   import UserRound from '@lucide/svelte/icons/user-round'
   import ArrowRight from '@lucide/svelte/icons/arrow-right'
@@ -18,6 +20,10 @@
   const welcome = $derived(!ui.entered || !me)
 
   onMount(startSync)
+  $effect(() => {
+    document.documentElement.lang = locale.current
+    document.title = t('pageTitle')
+  })
   $effect(() => {
     if (active) help = false
   })
@@ -38,22 +44,22 @@
       <div class="brand flex items-center gap-2">
         <img src="./mark.svg" width="35" height="31" alt="" />SPYFALL
       </div>
-      <button class="pill" onclick={() => (help = true)}><BookOpen size={16} /> 게임 방법</button>
+      <button class="pill" onclick={() => (help = true)}><BookOpen size={16} /> {t('howToPlay')}</button>
     </header>
   {/if}
   {#if welcome}
     <main class="welcome-screen flex flex-col items-center text-center">
       <img class="agent" alt="" src="./agent.svg" width="480" height="278" fetchpriority="high" />
-      <h1 class="wordmark"><span>스파이폴</span></h1>
-      <p class="tagline">대화 속에 숨은 스파이를 찾아보세요</p>
+      <h1 class="wordmark"><span>{t('wordmark')}</span></h1>
+      <p class="tagline">{t('tagline')}</p>
       <form class="entry w-full text-left" onsubmit={enter}>
-        <label for="nickname" class="field-label">플레이어 이름</label>
+        <label for="nickname" class="field-label">{t('playerName')}</label>
         <div class="field">
           <UserRound size={21} strokeWidth={1.9} />
           <input
             id="nickname"
             maxlength="12"
-            placeholder="이름을 입력해 주세요"
+            placeholder={t('namePrompt')}
             autocomplete="off"
             bind:value={name}
             enterkeyhint="go"
@@ -63,9 +69,23 @@
           <span class="counter">{name.length} / 12</span>
         </div>
         <button type="submit" disabled={ui.busy} class="primary cta mt-4 w-full">
-          방 목록 보기 <ArrowRight size={21} strokeWidth={2.5} />
+          {t('browseRooms')}
+          <ArrowRight size={21} strokeWidth={2.5} />
         </button>
       </form>
+      <label class="mt-5 inline-flex items-center gap-2 text-sm text-slate-300">
+        <Languages size={18} />
+        <select
+          class="py-2"
+          aria-label={t('language')}
+          value={locale.current}
+          onchange={(e) => chooseLocale(e.currentTarget.value)}
+        >
+          {#each Object.entries(localeNames) as [code, label] (code)}
+            <option lang={code} value={code}>{label}</option>
+          {/each}
+        </select>
+      </label>
     </main>
   {:else if me && !room}
     <Rooms {me} rooms={ui.state?.rooms ?? []} />
@@ -77,19 +97,19 @@
     {/if}
   {/if}
   {#if help}
-    <Modal title="게임 방법" close={() => (help = false)}>
+    <Modal title={t('howToPlay')} close={() => (help = false)}>
       <ol class="rules space-y-5">
-        {#each gameRules as rule (rule.title)}
+        {#each gameRulesFor(locale.current) as rule (rule.title)}
           <li><strong>{rule.title}</strong>{rule.text}</li>
         {/each}
       </ol>
-      <button class="primary mt-6 w-full" onclick={() => (help = false)}>확인했어요</button>
+      <button class="primary mt-6 w-full" onclick={() => (help = false)}>{t('gotIt')}</button>
     </Modal>
   {/if}
 </div>
 {#if ui.covering}
   <div class="sync fixed inset-0 z-50 flex items-center justify-center px-8 text-center" role="status">
-    {ui.fatal || (ui.unavailable ? '최신 상태를 다시 확인하고 있어요…' : '잠시만 기다려 주세요…')}
+    {ui.fatal || (ui.unavailable ? t('reconnecting') : t('waiting'))}
   </div>
 {/if}
 {#if ui.message}

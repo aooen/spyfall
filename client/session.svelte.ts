@@ -1,7 +1,7 @@
-import { places, type Action, type Command, type State } from '../shared'
+import type { Action, Command, State } from '../shared'
+import { locale, t } from './i18n.svelte'
 
 export type Joined = NonNullable<State['room']>
-export const placeName = (id?: string | null) => places.find((p) => p.id === id)?.name ?? '무작위'
 export function clock(seconds: number) {
   const digits = [Math.floor(seconds / 60) % 60, seconds % 60]
   if (seconds >= 3600) digits.unshift(Math.floor(seconds / 3600))
@@ -70,7 +70,11 @@ async function connect(body?: string, wait = false) {
         body,
         cache: 'no-store',
         signal: controller.signal,
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'Accept-Language': locale.current,
+        },
       },
     )
     if (res.status >= 500) throw new Error('Unavailable')
@@ -147,7 +151,7 @@ export async function send(action: Action): Promise<boolean> {
     } catch {
       if (generation !== current) return false
       ui.covering = ui.unavailable = true
-      if (i === 1) notify('최신 상태를 확인한 뒤 다시 시도해 주세요.')
+      if (i === 1) notify(t('retry'))
     }
   }
   ui.busy = false
@@ -172,7 +176,7 @@ export function startSync() {
     token = stored && /^[a-f0-9]{64}$/.test(stored) ? stored : randomHex(32)
     localStorage.setItem('spyfall.token', token)
   } catch {
-    ui.fatal = '참여 정보를 보관하려면 브라우저에서 사이트 데이터 저장을 허용해 주세요.'
+    ui.fatal = t('allowStorage')
     return
   }
   resume()

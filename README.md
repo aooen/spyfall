@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-Play a game of social deduction with three or more friends. Open a room on your phone, check your private card, then ask each other questions to find the spy without giving away your location.
+Play a game of social deduction with three or more players, with no fixed player limit. Open a room on your phone, check your private card, then ask each other questions to find the spy without giving away your location.
 
 ## Quick start
 
@@ -18,4 +18,4 @@ Set `MCP_ENABLED=true` to let AI participants connect to `/mcp` via Streamable H
 
 ## License and credits
 
-Original code © 2026 aooen, [MIT](LICENSE). [Location and job data](assets/places.json) © 2014 Adriano, adapted from [adrianocola/spyfall](https://github.com/adrianocola/spyfall) under the [upstream MIT license](assets/LICENSE-spyfall.txt).
+Original code © 2026 aooen, [MIT](LICENSE). [Location and job data](assets/ko.json) © 2014 Adriano, adapted from [adrianocola/spyfall](https://github.com/adrianocola/spyfall) under the [upstream MIT license](assets/LICENSE-spyfall.txt).

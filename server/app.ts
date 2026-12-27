@@ -1,3 +1,5 @@
+import { matchLocale, messages } from '../i18n'
+import { GameError, publicError, type ErrorKey } from './errors'
 import { Database } from 'bun:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
@@ -9,31 +11,31 @@ import { createMcpHandler } from './mcp'
 type Member = Player & { roomId: string | null }
 type Row = { body: string; seen: number; revision: number }
 type Options = { dbPath: string; now?: () => number; basePath?: string; mcpKey?: string }
-const stale = '방 상태가 바뀌었어요. 다시 확인해 주세요.'
+const stale = 'errorStale'
 
 function canLeave(room: Room, actorId: string, hostIdleMs: number) {
   return room.phase === 'lobby' || (actorId !== room.hostId && hostIdleMs >= 60_000)
 }
 
-function requireThat(value: unknown, message = stale): asserts value {
-  if (!value) throw new Error(message)
+function requireThat(value: unknown, message: ErrorKey = stale): asserts value {
+  if (!value) throw new GameError(message)
 }
 
 function label(input: unknown, max: number) {
-  requireThat(typeof input === 'string', '이름을 입력해 주세요.')
+  requireThat(typeof input === 'string', 'errorName')
   const name = input
     .normalize('NFC')
     .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .trim()
     .replace(/\s+/g, ' ')
-  requireThat(name && [...name].length <= max, '이름은 1~' + max + '자로 입력해 주세요.')
+  requireThat(name && [...name].length <= max, max === 12 ? 'errorPlayerName' : 'errorRoomName')
   return name
 }
 
 export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Options) {
   const prefix = basePath.replace(/\/+$/, '')
   if (!/^(?:\/[a-zA-Z0-9_~-][a-zA-Z0-9._~-]*)*$/.test(prefix)) {
-    throw new Error('BASE_PATH는 /spyfall 또는 /games/spyfall 같은 경로로 지정해 주세요.')
+    throw new Error('BASE_PATH must be a path such as /spy or /games/spy.')
   }
   const mcp = mcpKey === undefined ? null : createMcpHandler(mcpKey)
   const db = new Database(dbPath, { create: true, strict: true })
@@ -169,7 +171,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
         else db.query('INSERT INTO members VALUES (?,?,?,NULL)').run(secret, randomUUID(), name)
         return
       }
-      requireThat(me, '먼저 이름을 정해 주세요.')
+      requireThat(me, 'errorRegister')
       const player = identity(me, secret)
       if (action.type === 'create') {
         const room = createRoom(randomUUID(), label(action.name, 30), player)
@@ -179,13 +181,10 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
       }
       requireThat(action.type === 'join' && typeof action.id === 'string')
       const row = read(action.id)
-      requireThat(row, '더 이상 참여할 수 없는 방이에요.')
+      requireThat(row, 'errorMissingRoom')
       const room: Room = JSON.parse(row.body)
-      requireThat(room.phase === 'lobby', '이미 시작한 방이에요.')
-      requireThat(
-        !room.players.some((p) => p.name === me.name),
-        '같은 이름이 있어요. 다른 이름으로 참여해 주세요.',
-      )
+      requireThat(room.phase === 'lobby', 'errorStarted')
+      requireThat(!room.players.some((p) => p.name === me.name), 'errorDuplicateName')
       room.players.push(player)
       // A participant-only MCP client cannot operate the host controls.
       if (!player.ai && room.players.find((p) => p.id === room.hostId)?.ai) room.hostId = player.id
@@ -203,15 +202,12 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     if (phase === 'lobby') requireThat(command.revision === revision)
     if (action.type === 'vote') {
       // Other players may vote concurrently. Only my last ballot can invalidate my next one.
-      requireThat(
-        command.ballotVersion === (room.round?.ballotVersions[me.id] ?? 0),
-        '이미 투표를 변경했어요. 현재 선택을 확인해 주세요.',
-      )
+      requireThat(command.ballotVersion === (room.round?.ballotVersions[me.id] ?? 0), 'errorBallotChanged')
     }
     const host = room.hostId === me.id
     switch (action.type) {
       case 'leave':
-        requireThat(phase === 'lobby' || (!host && time - seen >= 60_000), '지금은 방에서 나갈 수 없어요.')
+        requireThat(phase === 'lobby' || (!host && time - seen >= 60_000), 'errorCannotLeave')
         if (host) {
           db.query('UPDATE members SET roomId=NULL WHERE roomId=?').run(roomId)
           db.query('DELETE FROM rooms WHERE id=?').run(roomId)
@@ -226,7 +222,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
             phase === 'lobby' &&
             me.id !== action.target &&
             room.players.some((p) => p.id === action.target),
-          '이 참여자를 내보낼 수 없어요.',
+          'errorCannotKick',
         )
         removePlayer(room, action.target, time)
         associate(action.target, null)
@@ -234,7 +230,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
       case 'name':
       case 'create':
       case 'join':
-        throw new Error(stale)
+        throw new GameError(stale)
       default:
         act(room, me.id, action, time)
     }
@@ -249,7 +245,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     return true
   })
 
-  const app = new Hono<{ Variables: { secret: string } }>()
+  const app = new Hono<{ Variables: { secret: string; locale: string } }>()
   app.use('*', async (c, next) => {
     await next()
     if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
@@ -265,42 +261,48 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     app.get(prefix, (c) => c.redirect(prefix + '/' + new URL(c.req.url).search, 308))
   }
   app.use(prefix + '/api/*', async (c, next) => {
+    c.set('locale', matchLocale(c.req.header('accept-language') ?? ''))
     const token = c.req.header('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
-    if (!token) return c.json({ error: '참여 정보를 확인해 주세요.' }, 401)
+    if (!token) return c.json({ error: messages(c.get('locale')).errorToken }, 401)
     c.set('secret', createHash('sha256').update(token).digest('hex'))
     await next()
   })
   app.get(prefix + '/health', (c) => c.text('ok'))
   if (mcp) {
-    app.all(prefix + '/mcp', bodyLimit({ maxSize: 65536 }), (c) =>
-      mcp(c.req.raw, (secret) => {
-        const time = now()
-        const me = sync(secret, time, true)
-        const state = snapshot(me, time, secret)
-        return {
-          state,
-          rooms: () => state.rooms ?? lobbyList(),
-          execute(action) {
-            const room = state.room
-            commit(
-              secret,
-              me,
-              {
-                key: randomUUID().replaceAll('-', ''),
-                roomId: room?.id ?? null,
-                phase: room?.phase ?? null,
-                roundId: room?.roundId ?? null,
-                revision: room?.revision,
-                ballotVersion: room?.vote?.ballotVersion,
-                action,
-              },
-              time,
-            )
-            wake()
-            return snapshot(member(secret), time, secret)
-          },
-        }
-      }),
+    // Browser clients are unsupported, including behind a reverse proxy.
+    app.all(
+      prefix + '/mcp',
+      (c, next) => (c.req.raw.headers.has('origin') ? c.body(null, 403) : next()),
+      bodyLimit({ maxSize: 65536 }),
+      (c) =>
+        mcp(c.req.raw, (secret) => {
+          const time = now()
+          const me = sync(secret, time, true)
+          const state = snapshot(me, time, secret)
+          return {
+            state,
+            rooms: () => state.rooms ?? lobbyList(),
+            execute(action) {
+              const room = state.room
+              commit(
+                secret,
+                me,
+                {
+                  key: randomUUID().replaceAll('-', ''),
+                  roomId: room?.id ?? null,
+                  phase: room?.phase ?? null,
+                  roundId: room?.roundId ?? null,
+                  revision: room?.revision,
+                  ballotVersion: room?.vote?.ballotVersion,
+                  action,
+                },
+                time,
+              )
+              wake()
+              return snapshot(member(secret), time, secret)
+            },
+          }
+        }),
     )
   }
   app.get(prefix + '/api/state', async (c) => {
@@ -327,14 +329,15 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     const secret = c.get('secret')
     const command = await c.req.json<Command>().catch(() => null)
     if (!command || typeof command.key !== 'string' || !/^[a-f0-9]{32}$/.test(command.key))
-      return c.json({ error: '올바른 요청이 아니에요.' }, 400)
+      return c.json({ error: messages(c.get('locale')).errorInvalidRequest }, 400)
     const time = now()
     const me = sync(secret, time, true)
     try {
       if (commit(secret, me, command, time)) wake()
     } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'Error' || !/[가-힣]/.test(error.message)) throw error
-      return c.json({ error: error.message }, 409)
+      const message = publicError(error, c.get('locale'))
+      if (!message) throw error
+      return c.json({ error: message }, 409)
     }
     return c.json(snapshot(member(secret), time))
   })

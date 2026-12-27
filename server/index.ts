@@ -1,3 +1,4 @@
+import { matchLocale, messages } from '../i18n'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createApp } from './app'
@@ -9,8 +10,23 @@ const { app, prefix } = createApp({
   basePath: process.env.BASE_PATH,
   mcpKey: process.env.MCP_ENABLED === 'true' ? (process.env.MCP_API_KEY ?? '') : undefined,
 })
+const template = await Bun.file('dist/index.html').text()
+const fallback = matchLocale(
+  process.env.PUBLIC_DEFAULT_LOCALE || (await Bun.file('dist/default-locale.txt').text()),
+)
+app.get(prefix + '/', (c) => {
+  const locale = matchLocale(c.req.header('accept-language') ?? '', fallback)
+  const strings = messages(locale)
+  c.header('Vary', 'Accept-Language')
+  c.header('Content-Language', locale)
+  return c.html(
+    template
+      .replace('lang=""', `lang="${locale}"`)
+      .replace('<title>Spyfall</title>', () => `<title>${Bun.escapeHTML(strings.pageTitle)}</title>`)
+      .replace('Enable JavaScript to play.', () => Bun.escapeHTML(strings.noScript)),
+  )
+})
 for (const name of [
-  'index.html',
   'main.js',
   'style.css',
   'pretendard.woff2',
@@ -26,7 +42,7 @@ for (const name of [
     ETag: etag,
     'Cache-Control': name.endsWith('.woff2') ? 'public, max-age=604800' : 'public, no-cache',
   }
-  app.get(prefix + '/' + (name === 'index.html' ? '' : name), (c) =>
+  app.get(prefix + '/' + name, (c) =>
     c.req.header('If-None-Match') === etag
       ? new Response(null, { status: 304, headers })
       : new Response(file, { headers }),

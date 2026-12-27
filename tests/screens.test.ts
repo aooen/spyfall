@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { beforeEach, expect, test } from 'bun:test'
 import { render } from 'svelte/server'
 import { sveltePlugin } from '../scripts/svelte'
 import { createRoom, viewRoom } from '../server/engine'
@@ -7,6 +7,27 @@ import type { RoomView } from '../shared'
 Bun.plugin(sveltePlugin('server'))
 const { default: Game } = await import('../client/Game.svelte')
 const { default: Lobby } = await import('../client/Lobby.svelte')
+const { default: App } = await import('../client/App.svelte')
+const { locale } = await import('../client/i18n.svelte')
+
+beforeEach(() => {
+  locale.current = 'ko'
+})
+
+test('The language picker and private card follow the selected language', () => {
+  const card = { spy: false, place: 'bank', job: '은행원' }
+  expect(render(App).body).toContain('플레이어 이름')
+  expect(screen({ phase: 'reveal', card, deadline: Date.now() + 5000 })).toContain('은행원')
+  locale.current = 'en'
+  const welcome = render(App).body
+  expect(welcome).toContain('Player name')
+  expect(welcome).toContain('English')
+  expect(welcome).toContain('한국어')
+  const html = screen({ phase: 'reveal', card, deadline: Date.now() + 5000 })
+  expect(html).toContain('Bank')
+  expect(html).toContain('Bank teller')
+  expect(html).not.toContain('은행원')
+})
 
 test('AI 배지는 대기실과 투표에서 해당 참가자 옆에만 표시해요', () => {
   const me = { id: 'human', name: '사람' }

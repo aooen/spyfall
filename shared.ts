@@ -1,24 +1,4 @@
-import catalog from './assets/places.json'
-
-export const gameRules = [
-  { title: '같은 방에 모여요', text: '3명 이상이 같은 방에 참여해요. 방장이 설정을 정하고 게임을 시작해요.' },
-  {
-    title: '역할을 혼자 확인해요',
-    text: '시민은 장소를 알고 스파이는 몰라요. 바보는 시민으로 안내받지만 다른 장소를 봐요. 스파이가 있으면 바보도 시민 팀이고, 스파이가 없으면 바보 팀이에요.',
-  },
-  {
-    title: '말로 질문을 주고받아요',
-    text: '장소를 직접 말하지 않고 상대가 같은 장소에 있는지 추리해요. 스파이는 정체를 숨기고 장소를 알아내세요.',
-  },
-  {
-    title: '익명 투표로 한 명을 지목해요',
-    text: '스파이를 찾되, 스파이가 없는 판에는 바보를 찾아요. 스파이 외에는 모두 투표하거나 기권할 수 있어요. 마감 전까지 바꿀 수 있고 공동 1위끼리 재투표해요.',
-  },
-  {
-    title: '마지막 추측으로 승부를 가려요',
-    text: '스파이 팀(스파이가 없으면 바보 팀)은 지목을 피하거나 지목된 사람이 실제 장소를 맞히면 이겨요. 지목된 사람이 틀리면 시민 팀이 이겨요.',
-  },
-] as const
+import catalog from './assets/ko.json'
 
 export const places: { id: string; name: string; jobs: string[] }[] = catalog
 // Spyfall 2 IDs from adrianocola/spyfall, app/consts.js (DEFAULT_LOCATIONS).
@@ -51,7 +31,6 @@ export const expansionIds = [
 ]
 export type Player = { id: string; name: string; ai?: true }
 export type Team = 'spies' | 'fools' | 'citizens'
-export const teamNames = { spies: '스파이', fools: '바보', citizens: '시민' } as const
 export function maxSpecialRoles(players: number) {
   // Keep the default single role while waiting for more players to join.
   return Math.max(1, players - 1)
@@ -102,15 +81,7 @@ export function resultRole(result: NonNullable<RoomView['result']>, id: string) 
   const myRole = result.fools.includes(id) ? 'fool' : result.spies.includes(id) ? 'spy' : 'citizen'
   const myTeam: Team =
     myRole === 'spy' ? 'spies' : myRole === 'fool' && !result.spies.length ? 'fools' : 'citizens'
-  const roleMessage = {
-    fool:
-      myTeam === 'fools'
-        ? '당신은 바보였습니다. 바보 팀으로 다른 장소를 안내받았습니다.'
-        : '당신은 바보였습니다. 시민 팀이지만 다른 장소를 안내받았습니다.',
-    spy: '당신은 스파이였습니다.',
-    citizen: '당신은 시민이었습니다.',
-  }[myRole]
-  return { myRole, myTeam, roleMessage }
+  return { myRole, myTeam } as const
 }
 
 export type Summary = { id: string; name: string; host: string; count: number }

@@ -7,7 +7,8 @@
   import Crown from '@lucide/svelte/icons/crown'
   import Modal from './Modal.svelte'
   import { ui, rename, send } from './session.svelte'
-  import type { Player, Summary } from '../shared'
+  import { type Player, type Summary } from '../shared'
+  import { t } from './i18n.svelte'
 
   let { me, rooms }: { me: Player; rooms: Summary[] } = $props()
   let creating = $state(false)
@@ -20,11 +21,11 @@
 
 <main class="page">
   <div class="mb-7 flex flex-wrap items-center justify-between gap-3">
-    <h1>방 목록</h1>
-    <button class="pill" aria-label="이름 변경" onclick={rename}>{me.name} <Pencil size={14} /></button>
+    <h1>{t('rooms')}</h1>
+    <button class="pill" aria-label={t('rename')} onclick={rename}>{me.name} <Pencil size={14} /></button>
   </div>
   {#if rooms.length}
-    <p class="secondary mb-3 text-sm">참여 가능한 방 <b class="text-gold">{rooms.length}</b></p>
+    <p class="secondary mb-3 text-sm">{t('availableRooms')} <b class="text-gold">{rooms.length}</b></p>
     <div class="space-y-3">
       {#each rooms as room (room.id)}
         <button
@@ -36,7 +37,9 @@
           <span class="min-w-0 flex-1">
             <b class="block text-lg">{room.name}</b>
             <span class="secondary mt-1 flex flex-wrap items-center gap-x-1.5 text-sm">
-              <Crown size={15} />{room.host}<Users size={15} class="ml-2" />{room.count}명
+              <Crown size={15} />{room.host}<Users size={15} class="ml-2" />{t('playerCount', {
+                count: room.count,
+              })}
             </span>
           </span>
           <ChevronRight class="secondary" size={21} />
@@ -46,23 +49,25 @@
   {:else}
     <section class="panel flex flex-col items-center py-14 text-center">
       <div class="tile mb-4"><DoorOpen /></div>
-      <h2>아직 열린 방이 없어요</h2>
-      <p class="secondary mt-2 text-[15px]">새 방을 만들어 친구들과 함께해 보세요.</p>
+      <h2>{t('emptyRooms')}</h2>
+      <p class="secondary mt-2 text-[15px]">{t('createHint')}</p>
     </section>
   {/if}
   <div class="sticky-action">
-    <button class="primary w-full" onclick={() => (creating = true)}><Plus size={21} />방 만들기</button>
+    <button class="primary w-full" onclick={() => (creating = true)}>
+      <Plus size={21} />{t('createRoom')}
+    </button>
   </div>
 </main>
 {#if creating}
-  <Modal title="방 만들기" close={() => (creating = false)}>
+  <Modal title={t('createRoom')} close={() => (creating = false)}>
     <form onsubmit={create}>
-      <label for="roomName" class="field-label">방 이름</label>
+      <label for="roomName" class="field-label">{t('roomName')}</label>
       <div class="field">
         <input
           id="roomName"
           bind:value={name}
-          placeholder="방 이름을 입력해 주세요"
+          placeholder={t('roomPrompt')}
           maxlength="30"
           autocomplete="off"
           required
@@ -70,7 +75,7 @@
         />
         <span class="counter">{name.length} / 30</span>
       </div>
-      <button class="primary mt-5 w-full" disabled={ui.busy || !name.trim()}>만들기</button>
+      <button class="primary mt-5 w-full" disabled={ui.busy || !name.trim()}>{t('create')}</button>
     </form>
   </Modal>
 {/if}

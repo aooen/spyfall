@@ -166,4 +166,4 @@ bun start
 
 ## 라이선스 및 자료 출처
 
-이 프로젝트에서 aooen이 작성한 코드는 [MIT 라이선스](LICENSE)를 따릅니다. [장소와 직업 자료](assets/places.json)는 [Adriano의 Spyfall](https://github.com/adrianocola/spyfall)에서 가져왔습니다. 저작권은 Adriano에게 있으며 [원본 MIT 고지](assets/LICENSE-spyfall.txt)를 유지합니다.
+이 프로젝트에서 aooen이 작성한 코드는 [MIT 라이선스](LICENSE)를 따릅니다. [장소와 직업 자료](assets/ko.json)는 [Adriano의 Spyfall](https://github.com/adrianocola/spyfall)에서 가져왔습니다. 저작권은 Adriano에게 있으며 [원본 MIT 고지](assets/LICENSE-spyfall.txt)를 유지합니다.

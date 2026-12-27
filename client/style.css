@@ -206,7 +206,8 @@
     background-color: #adbef021;
   }
   .welcome-screen {
-    padding: 12px 24px max(calc(var(--safe) + 64px), 10svh);
+    overflow-x: clip;
+    padding: 12px 24px max(calc(var(--safe) + 40px), 6svh);
     min-height: calc(100svh - 94px - var(--top));
     justify-content: center;
   }
@@ -871,7 +872,7 @@
   }
   .welcome-screen {
     min-height: calc(100svh - 76px - var(--top));
-    padding-bottom: max(calc(var(--safe) + 44px), 11svh);
+    padding-bottom: max(calc(var(--safe) + 20px), 5svh);
   }
   .wordmark {
     font-size: clamp(47px, 14.6vw, 66px);
@@ -915,6 +916,12 @@
   }
   .entry {
     margin-top: 24px;
+  }
+}
+@media (max-width: 460px) {
+  .wordmark:lang(en) {
+    font-size: min(60px, 12vw);
+    gap: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -2,12 +2,14 @@ FROM oven/bun:1.4.5 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY LICENSE tsconfig.json shared.ts ./
+COPY LICENSE tsconfig.json shared.ts i18n.ts ./
+COPY locales ./locales
 COPY scripts ./scripts
 COPY assets ./assets
 COPY client ./client
 COPY server ./server
-RUN bun run build && bun build server/index.ts --target=bun --outfile=app.js
+ARG PUBLIC_DEFAULT_LOCALE=en
+RUN bun run build && bun build server/index.ts --target=bun --env='PUBLIC_*' --outfile=app.js
 
 FROM oven/bun:1.4.5-slim
 WORKDIR /app
