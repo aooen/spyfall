@@ -8,10 +8,13 @@ import type { Command, Player, State, Summary } from '../shared'
 import { act, advance, createRoom, removePlayer, roomForPlayer, viewRoom, type Room } from './engine'
 import { createMcpHandler } from './mcp'
 
-type Member = Player & { roomId: string | null }
+type Member = Player & { roomId: string | null; active: number }
 type Row = { body: string; seen: number; revision: number }
 type Options = { dbPath: string; now?: () => number; basePath?: string; mcpKey?: string }
 const stale = 'errorStale'
+const rateLimited = 'errorRateLimited'
+const minute = 60_000
+const retention = 24 * 60 * minute
 
 function canLeave(room: Room, actorId: string, hostIdleMs: number) {
   return room.phase === 'lobby' || (actorId !== room.hostId && hostIdleMs >= 60_000)
@@ -53,9 +56,25 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     ].join(';\n'),
   )
 
+  // Migrate the original schema in place. Keep old retry keys for one more day.
+  db.transaction(() => {
+    if (db.query<{ user_version: number }, []>('PRAGMA user_version').get()!.user_version !== 0) return
+    const time = now()
+    db.exec('ALTER TABLE members ADD COLUMN active INTEGER NOT NULL DEFAULT 0')
+    db.exec('ALTER TABLE receipts ADD COLUMN created INTEGER NOT NULL DEFAULT 0')
+    db.query('UPDATE members SET active=COALESCE((SELECT seen FROM rooms WHERE id=members.roomId),?)').run(
+      time,
+    )
+    db.query('UPDATE receipts SET created=?').run(time)
+    db.exec('CREATE INDEX membersByRoom ON members(roomId,active)')
+    db.exec('CREATE INDEX membersByActivity ON members(active)')
+    db.exec('CREATE INDEX receiptsByAge ON receipts(created)')
+    db.exec('PRAGMA user_version=1')
+  }).immediate()
+
   const version = () => db.query<{ version: number }, []>('SELECT version FROM clock').get()!.version
   const member = (secret: string) =>
-    db.query<Member, [string]>('SELECT id,name,roomId FROM members WHERE secret=?').get(secret)
+    db.query<Member, [string]>('SELECT id,name,roomId,active FROM members WHERE secret=?').get(secret)
   const read = (id: string) => db.query<Row, [string]>('SELECT * FROM rooms WHERE id=?').get(id)!
   const associate = (id: string, roomId: string | null) =>
     db.query('UPDATE members SET roomId=? WHERE id=?').run(roomId, id)
@@ -99,6 +118,36 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
   }
 
   const bump = () => db.query('UPDATE clock SET version=version+1').run()
+  // The host heartbeat controls leaving a game. Any seat can keep the room alive.
+  const expire = db.transaction((cutoff: number) => {
+    const rooms = db
+      .query(
+        `DELETE FROM rooms WHERE seen < ? AND NOT EXISTS (
+      SELECT 1 FROM members WHERE roomId=rooms.id AND active >= ?
+    )`,
+      )
+      .run(cutoff, cutoff)
+    const members = db
+      .query(
+        `DELETE FROM members WHERE active < ? AND
+      (roomId IS NULL OR NOT EXISTS (SELECT 1 FROM rooms WHERE id=members.roomId))`,
+      )
+      .run(cutoff)
+    db.query('DELETE FROM receipts WHERE created < ?').run(cutoff)
+    if (!rooms.changes && !members.changes) return false
+    bump()
+    return true
+  })
+  let nextSweep = 0
+  function sweep(time: number) {
+    if (time < nextSweep) return
+    if (expire(time - retention)) wake()
+    nextSweep = time + minute
+  }
+  sweep(now())
+  const cleaner = setInterval(() => sweep(now()), minute)
+  cleaner.unref()
+
   // Commit elapsed transitions independently, even if a subsequent command is rejected.
   const tick = db.transaction((time: number) => {
     const due = db.query<Row, [number]>('SELECT body,seen FROM rooms WHERE due<=?').all(time)
@@ -111,8 +160,12 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
   })
   function sync(secret: string, time: number, heartbeat: boolean) {
     if (closed) throw new Error('Server closed')
+    sweep(time)
     if (tick(time)) wake()
     const me = member(secret)
+    if (heartbeat && me && time - me.active >= minute) {
+      db.query('UPDATE members SET active=? WHERE secret=?').run(time, secret)
+    }
     if (heartbeat && me?.roomId) {
       const row = read(me.roomId)
       if (JSON.parse(row.body).hostId === me.id) {
@@ -175,7 +228,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
       if (action.type === 'name') {
         const name = label(action.name, 12)
         if (me) db.query('UPDATE members SET name=? WHERE secret=?').run(name, secret)
-        else db.query('INSERT INTO members VALUES (?,?,?,NULL)').run(secret, randomUUID(), name)
+        else db.query('INSERT INTO members VALUES (?,?,?,NULL,?)').run(secret, randomUUID(), name, time)
         return
       }
       requireThat(me, 'errorRegister')
@@ -244,11 +297,25 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     save(room, host ? time : seen)
   }
 
+  // Shared HTTP/MCP backstop, independent of client tokens and forwarded IP headers.
+  const registrations = { limit: 120, times: [] as number[] }
+  const creations = { limit: 30, times: [] as number[] }
   const commit = db.transaction((secret: string, me: Member | null, command: Command, time: number) => {
-    const inserted = db.query('INSERT OR IGNORE INTO receipts VALUES (?,?)').run(secret, command.key)
+    const inserted = db.query('INSERT OR IGNORE INTO receipts VALUES (?,?,?)').run(secret, command.key, time)
     if (!inserted.changes) return false
+    const budget =
+      command.action?.type === 'name' && !me
+        ? registrations
+        : command.action?.type === 'create'
+          ? creations
+          : null
+    if (budget) {
+      while (budget.times.length && budget.times[0] <= time - minute) budget.times.shift()
+      requireThat(budget.times.length < budget.limit, rateLimited)
+    }
     apply(secret, me, command, time)
     bump()
+    budget?.times.push(time)
     return true
   })
 
@@ -345,6 +412,10 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     try {
       if (commit(secret, me, command, time)) wake()
     } catch (error) {
+      if (error instanceof GameError && error.message === rateLimited) {
+        c.header('Retry-After', '60')
+        return c.json({ error: messages(c.get('locale'))[rateLimited] }, 429)
+      }
       const message = publicError(error, c.get('locale'))
       if (!message) throw error
       return c.json({ error: message }, 409)
@@ -358,6 +429,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     close() {
       if (closed) return
       closed = true
+      clearInterval(cleaner)
       drain()
       db.close()
     },

@@ -227,5 +227,6 @@
   "errorAccused": "Only the accused player may guess.",
   "errorLocation": "Select a location from the list.",
   "errorShownPlace": "The location on your card cannot be the answer.",
-  "errorUnknown": "Unknown request."
+  "errorUnknown": "Unknown request.",
+  "errorRateLimited": "Too many requests. Try again in a minute."
 }
