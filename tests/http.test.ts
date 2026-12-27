@@ -610,3 +610,13 @@ test('large groups can start a round and duplicate names trigger localized error
   }
   expect((await state(host, command({ type: 'start' }, view))).room?.players).toHaveLength(20)
 })
+
+test('shutdown wakes active long polls and rejects further database requests', async () => {
+  const { host } = await lobby(3)
+  const waiting = request(host, undefined, (await state(host)).version)
+  await Bun.sleep(20)
+  app.drain()
+  expect((await waiting).status).toBe(503)
+  app.close()
+  expect((await request(host)).status).toBe(503)
+}, 2000)

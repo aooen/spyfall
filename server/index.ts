@@ -5,7 +5,7 @@ import { createApp } from './app'
 
 const dbPath = process.env.DB_PATH || 'data/spyfall.sqlite'
 if (!existsSync(dirname(dbPath))) mkdirSync(dirname(dbPath), { recursive: true })
-const { app, prefix } = createApp({
+const { app, prefix, drain, close } = createApp({
   dbPath,
   basePath: process.env.BASE_PATH,
   mcpKey: process.env.MCP_ENABLED === 'true' ? (process.env.MCP_API_KEY ?? '') : undefined,
@@ -55,3 +55,20 @@ const server = Bun.serve({
   fetch: app.fetch,
 })
 console.log('Spyfall · ' + new URL(prefix + '/', server.url))
+
+let stopping = false
+async function shutdown() {
+  if (stopping) return
+  stopping = true
+  // Release long polls before waiting for requests that are using SQLite.
+  drain()
+  const timeout = setTimeout(() => void server.stop(true), 5000)
+  try {
+    await server.stop()
+  } finally {
+    clearTimeout(timeout)
+    close()
+  }
+}
+process.once('SIGTERM', shutdown)
+process.once('SIGINT', shutdown)

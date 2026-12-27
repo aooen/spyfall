@@ -73,6 +73,12 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
   }
 
   // No sockets own a seat. Long polls simply wait for the next committed snapshot.
+  let draining = false
+  let closed = false
+  function drain() {
+    draining = true
+    wake()
+  }
   const pending = new Set<() => void>()
   function wake() {
     for (const done of pending) done()
@@ -104,6 +110,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
     return due.length > 0
   })
   function sync(secret: string, time: number, heartbeat: boolean) {
+    if (closed) throw new Error('Server closed')
     if (tick(time)) wake()
     const me = member(secret)
     if (heartbeat && me?.roomId) {
@@ -247,6 +254,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
 
   const app = new Hono<{ Variables: { secret: string; locale: string } }>()
   app.use('*', async (c, next) => {
+    if (draining) return c.body(null, 503)
     await next()
     if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
     c.header('X-Content-Type-Options', 'nosniff')
@@ -318,6 +326,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
         if (left > 0) ms = Math.min(ms, left)
       }
       await wait(ms, c.req.raw.signal)
+      if (draining) return c.body(null, 503)
       time = now()
       me = sync(secret, time, false)
     }
@@ -328,6 +337,7 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
   app.post(prefix + '/api/action', bodyLimit({ maxSize: 16384 }), async (c) => {
     const secret = c.get('secret')
     const command = await c.req.json<Command>().catch(() => null)
+    if (draining) return c.body(null, 503)
     if (!command || typeof command.key !== 'string' || !/^[a-f0-9]{32}$/.test(command.key))
       return c.json({ error: messages(c.get('locale')).errorInvalidRequest }, 400)
     const time = now()
@@ -344,8 +354,11 @@ export function createApp({ dbPath, now = Date.now, basePath = '', mcpKey }: Opt
 
   return {
     fetch: app.fetch,
+    drain,
     close() {
-      wake()
+      if (closed) return
+      closed = true
+      drain()
       db.close()
     },
     app,
