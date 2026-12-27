@@ -4,6 +4,8 @@
 
 이 프로젝트는 GPT-6.3 Astra로 바이브코딩해 만든 결과물입니다. 아래는 제작에 사용한 프롬프트에서 반말 표현을 존댓말 표현으로 가볍게 다듬은 내용입니다.
 
+[`client/public/agent.svg`](client/public/agent.svg)와 [`client/public/mark.svg`](client/public/mark.svg)는 별도의 지침 없이 첫 번째 프롬프트에서 AI가 스스로 필요하다고 판단해 자체 제작했습니다.
+
 실제 플레이 이후 밸런스 등 개선 과정에서 추가 변경되었기에 초기 요구사항과 현재 구현이 다른 부분이 존재합니다.
 
 ---

@@ -4,6 +4,8 @@
 
 This is an English translation of the [Korean prompts](PROMPTS.ko.md) I used to vibe-code this project with GPT-6.3 Astra. I originally wrote them in casual Korean and lightly edited them to use polite speech.
 
+Without separate instructions, the AI decided it needed [`client/public/agent.svg`](client/public/agent.svg) and [`client/public/mark.svg`](client/public/mark.svg) and generated them on its own from the first prompt.
+
 After we tried it out in person, I made some more changes to balance the game and improve how it plays. So you’ll notice a few differences between what I originally asked for and how the game works today.
 
 ---
