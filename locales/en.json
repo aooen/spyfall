@@ -24,7 +24,6 @@
   "resultSpy": "You were a spy.",
   "resultFoolAlone": "You were a fool. Your card showed a different location, and you played for the fools.",
   "resultFoolWithSpies": "You were a fool. Your card showed a different location, but you played for the citizens.",
-  "waiting": "Please wait…",
   "reconnecting": "Reconnecting…",
   "retry": "Wait for the game to reconnect and try again.",
   "allowStorage": "Allow site data in your browser to save your session.",

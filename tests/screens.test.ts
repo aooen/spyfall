@@ -21,6 +21,8 @@ test('The language picker and private card follow the selected language', () => 
   locale.current = 'en'
   const welcome = render(App).body
   expect(welcome).toContain('Player name')
+  expect(welcome).not.toContain('Please wait')
+  expect(welcome).not.toContain('inert=""')
   expect(welcome).toContain('English')
   expect(welcome).toContain('한국어')
   const html = screen({ phase: 'reveal', card, deadline: Date.now() + 5000 })

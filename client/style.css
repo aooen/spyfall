@@ -86,14 +86,6 @@
   }
 }
 @layer components {
-  .covered,
-  .covered dialog {
-    visibility: hidden;
-  }
-  .covered dialog::backdrop {
-    background: transparent;
-    backdrop-filter: none;
-  }
   .secondary {
     color: var(--secondary);
     white-space: pre-line;

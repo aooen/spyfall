@@ -84,9 +84,6 @@
     void voteRound
     close()
   })
-  $effect(() => {
-    if (ui.covering) close()
-  })
 </script>
 
 <!-- Let translators place the emphasized value anywhere in the sentence. -->

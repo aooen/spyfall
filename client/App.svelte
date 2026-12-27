@@ -38,7 +38,7 @@
     <div class="skyline"></div>
   </div>
 {/if}
-<div class:covered={ui.covering} inert={ui.covering} class="relative">
+<div inert={!!ui.fatal || (ui.entered && ui.refreshing)} class="relative">
   {#if !active}
     <header class="nav flex items-center justify-between">
       <div class="brand flex items-center gap-2">
@@ -68,7 +68,7 @@
           />
           <span class="counter">{name.length} / 12</span>
         </div>
-        <button type="submit" disabled={ui.busy} class="primary cta mt-4 w-full">
+        <button type="submit" disabled={ui.busy || ui.refreshing} class="primary cta mt-4 w-full">
           {t('browseRooms')}
           <ArrowRight size={21} strokeWidth={2.5} />
         </button>
@@ -107,11 +107,13 @@
     </Modal>
   {/if}
 </div>
-{#if ui.covering}
+{#if ui.fatal}
   <div class="sync fixed inset-0 z-50 flex items-center justify-center px-8 text-center" role="status">
-    {ui.fatal || (ui.unavailable ? t('reconnecting') : t('waiting'))}
+    {ui.fatal}
   </div>
 {/if}
-{#if ui.message}
+{#if ui.unavailable}
+  <div class="toast" role="status">{t('reconnecting')}</div>
+{:else if ui.message}
   <div class="toast" role="alert">{ui.message}</div>
 {/if}

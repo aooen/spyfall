@@ -18,7 +18,7 @@ export const ui = $state({
   state: null as State | null,
   entered: false,
   busy: false,
-  covering: true,
+  refreshing: true,
   unavailable: false,
   fatal: '',
   message: '',
@@ -50,7 +50,7 @@ function accept(next: State) {
   ui.now = next.now
   ui.state = next
   ui.unavailable = false
-  ui.covering = false
+  ui.refreshing = false
   if (room) ui.entered = true
   if (!next.me) ui.entered = false
   if (prev?.id !== room?.id || prev?.phase !== room?.phase || prev?.vote?.voteRound !== room?.vote?.voteRound)
@@ -115,14 +115,14 @@ async function poll(wait: boolean) {
     if (ui.entered) schedule(20)
   } catch {
     if (generation !== current) return
-    ui.unavailable = ui.covering = true
+    ui.unavailable = ui.refreshing = true
     schedule(1200, false)
   }
 }
 
 // Only one in-flight update per device. A retry uses the original action key and phase.
 export async function send(action: Action): Promise<boolean> {
-  if (ui.busy || ui.covering) return false
+  if (ui.busy || ui.refreshing || ui.fatal) return false
   const room = ui.state?.room
   const command: Command = {
     action,
@@ -150,7 +150,7 @@ export async function send(action: Action): Promise<boolean> {
       break
     } catch {
       if (generation !== current) return false
-      ui.covering = ui.unavailable = true
+      ui.refreshing = ui.unavailable = true
       if (i === 1) notify(t('retry'))
     }
   }
@@ -166,7 +166,7 @@ export function rename() {
 
 function resume() {
   cancel()
-  ui.covering = true
+  ui.refreshing = true
   if (!document.hidden) schedule(0, false)
 }
 
@@ -193,7 +193,7 @@ export function startSync() {
     const now = Date.now()
     const gap = now - lastTick
     lastTick = now
-    if (document.hidden || ui.covering || !ui.entered) return
+    if (document.hidden || ui.refreshing || !ui.entered) return
     ui.now = now + offset
     const end = ui.state?.room?.deadline
     if (gap > 1800 || gap < 0 || now - lastResponse > 10_000) resume()
