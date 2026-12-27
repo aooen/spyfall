@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,6 +16,8 @@ concurrency:
 
 jobs:
   app:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +67,8 @@ jobs:
           bun build server/index.ts --target=bun --env='PUBLIC_*' --outfile=app.js
 
   docs:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,3 +99,51 @@ jobs:
 
       - name: Build Docusaurus guide
         run: bun run docs:build
+
+  publish:
+    needs: [app, docs]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build and push container image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          server="${GITHUB_SERVER_URL%/}"
+          if [[ "$server" == "https://github.com" ]]; then
+            registry=ghcr.io
+            token="$GH_TOKEN"
+          else
+            registry="${server#*://}"
+            registry="${registry%%/*}"
+            token="${REGISTRY_TOKEN:-$GH_TOKEN}"
+          fi
+
+          image="${registry,,}/${GITHUB_REPOSITORY,,}"
+          tags=("${image}:sha-${GITHUB_SHA:0:7}")
+          case "$GITHUB_REF" in
+            refs/heads/master) tags+=("${image}:latest") ;;
+            refs/tags/*) tags+=("${image}:${GITHUB_REF#refs/tags/}") ;;
+          esac
+
+          # Keep registry credentials out of the runner's shared Docker config.
+          DOCKER_CONFIG="$(mktemp -d)"
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "${token:?Missing registry token}" | docker login "$registry" -u "$GITHUB_ACTOR" --password-stdin
+
+          build_args=()
+          for tag in "${tags[@]}"; do
+            build_args+=(-t "$tag")
+          done
+          docker build --label "org.opencontainers.image.source=${server}/${GITHUB_REPOSITORY}" "${build_args[@]}" .
+          for tag in "${tags[@]}"; do
+            docker push "$tag"
+          done
