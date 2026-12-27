@@ -185,10 +185,11 @@ export function startSync() {
   window.addEventListener('pagehide', resume)
   window.addEventListener('online', resume)
   window.addEventListener('offline', resume)
-  window.addEventListener('storage', (e) => {
+  function onStorage(e: StorageEvent) {
     if ((e.key === 'spyfall.token' || e.key === null) && localStorage.getItem('spyfall.token') !== token)
       location.reload()
-  })
+  }
+  window.addEventListener('storage', onStorage)
   const tick = setInterval(() => {
     const now = Date.now()
     const gap = now - lastTick
@@ -201,6 +202,8 @@ export function startSync() {
   }, 100)
   return () => {
     clearInterval(tick)
+    clearTimeout(messageTimer)
+    window.removeEventListener('storage', onStorage)
     cancel()
     document.removeEventListener('visibilitychange', resume)
     window.removeEventListener('pageshow', resume)
