@@ -1,6 +1,6 @@
 # Spyfall
 
-[한국어](README.ko.md) · [Documentation](https://ro.me.kr/spy/docs/) · [How to play](https://ro.me.kr/spy/docs/gameplay/)
+[한국어](README.ko.md) · [Documentation](https://ro.me.kr/spy/docs/) · [How to play](https://ro.me.kr/spy/docs/gameplay/) · [Development prompts](PROMPTS.md)
 
 A self-hosted social deduction game for **three or more players**. There is no fixed player limit. Check your card on your phone, ask questions out loud and vote for the spy. Can you prove you know the location without giving it away?
 

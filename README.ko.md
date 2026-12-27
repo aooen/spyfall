@@ -1,6 +1,6 @@
 # 스파이폴
 
-[English](README.md) · [문서](https://ro.me.kr/spy/docs/ko/) · [게임 방법](https://ro.me.kr/spy/docs/ko/gameplay/)
+[English](README.md) · [문서](https://ro.me.kr/spy/docs/ko/) · [게임 방법](https://ro.me.kr/spy/docs/ko/gameplay/) · [개발 프롬프트](PROMPTS.ko.md)
 
 직접 서버를 열어 함께 즐기는 추리 게임입니다. **3명부터 시작할 수 있고 인원 상한은 없습니다.** 각자 휴대폰으로 카드를 확인하고, 서로 질문을 주고받은 뒤 스파이를 지목하세요. 스파이에게 정답을 들키지 않고도 내가 장소를 안다는 걸 증명할 수 있을까요?
 
